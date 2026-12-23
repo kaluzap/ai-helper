@@ -66,7 +66,7 @@ for line in sys.stdin:
 
 @pytest.fixture
 def client(tmp_path):
-    start_chat = lambda: Chat([sys.executable, "-c", FAKE], tmp_path)
+    start_chat = lambda *_: Chat([sys.executable, "-c", FAKE], tmp_path)
     app = create_app(KEY, start_chat, notes_folder=tmp_path)
     yield app.test_client()
     app.conversation.close()
@@ -140,9 +140,17 @@ def test_no_question(client, question):
 )
 def test_wrong_requests_are_refused(client, change):
     headers = {name: value for name, value in {**GOOD, **change}.items() if value is not None}
-    for path in ("/chat", "/notes"):
+    for path in ("/chat", "/notes", "/chats"):
         assert client.get(path, headers=headers).status_code == 403
-    for path in ("/ask", "/answer", "/stop", "/new", "/notes/delete"):
+    for path in (
+        "/ask",
+        "/answer",
+        "/stop",
+        "/new",
+        "/notes/delete",
+        "/chats/open",
+        "/chats/delete",
+    ):
         answer = client.post(path, json={"question": "x"}, headers=headers)
         assert answer.status_code == 403
     assert finished_chat(client)["messages"] == []
@@ -261,17 +269,22 @@ def test_notes(client, tmp_path):
     assert client.get("/notes", headers=GOOD).json["notes"] == []
 
 
-def test_the_locked_helper_has_no_notes(tmp_path):
-    client = create_app(KEY, lambda: None).test_client()
-    assert client.get("/chat", headers=GOOD).json["notes"] is False
+def test_the_locked_helper_has_no_notes_and_chats(tmp_path):
+    client = create_app(KEY, lambda *_: None).test_client()
+    chat = client.get("/chat", headers=GOOD).json
+    assert chat["notes"] is False and chat["saved"] is False
+    assert client.get("/chats", headers=GOOD).status_code == 404
+    for path in ("/chats/open", "/chats/delete"):
+        assert client.post(path, json={"id": "x"}, headers=GOOD).status_code == 404
     assert client.get("/notes", headers=GOOD).status_code == 404
     answer = client.post("/notes/delete", json={"file": "x.txt"}, headers=GOOD)
     assert answer.status_code == 404
 
 
 def test_the_normal_helper_asks():
-    command = normal.command(Path("/notes/project"))
-    assert "--add-dir=/notes/project" in command
+    command = normal.command(Path("/notes/project"), "the-id", False)
+    assert "--add-dir=/notes/project" in command and "--session-id=the-id" in command
+    assert "--resume=the-id" in normal.command(Path("/notes/project"), "the-id", True)
     assert any("files in /notes/project." in argument for argument in command)
     assert "--permission-mode=manual" in command and "--permission-prompts=host" in command
     assert '--settings={"permissions": {"ask": ["SendMessage"]}}' in command

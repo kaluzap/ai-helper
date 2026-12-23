@@ -16,13 +16,14 @@ from helper import notes
 SETTINGS = {"permissions": {"ask": ["SendMessage"]}}
 
 
-def command(notes_folder: Path, model: str | None = None) -> list[str]:
+def command(notes_folder: Path, chat_id: str, go_on: bool, model: str | None = None) -> list[str]:
     """The command line of the helper. It stays open, see strict.command.
-    Claude may read `notes_folder` without asking, but not write there."""
+    Claude may read `notes_folder` without asking, but not write there.
+    `go_on` is for a saved chat; otherwise `chat_id` is the id of a new one."""
     return [
         "claude",
         "--print",
-        "--no-session-persistence",
+        f"--{'resume' if go_on else 'session-id'}={chat_id}",
         # Asks before risky actions, also if the settings of the user say
         # another mode. The questions come as events, see Chat.answer
         "--permission-mode=manual",

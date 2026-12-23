@@ -5,8 +5,8 @@ or address bar as its window.
     venv/bin/python -m helper.window [folder]
     venv/bin/python -m helper.window --locked
 
-The chat belongs to the server: it goes on when the window is closed, and is
-gone when the server ends.
+The chat belongs to the server: it goes on when the window is closed. The chats
+of the normal helper are saved, see helper/chats.py.
 
 Other programs and websites can also send requests to a local server. So it
 listens only on 127.0.0.1, checks the address and the origin of each request,
@@ -20,6 +20,7 @@ import secrets
 import shutil
 import subprocess
 import threading
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -28,9 +29,12 @@ from werkzeug.serving import make_server
 
 from helper import normal, notes, strict
 from helper.chat import WORKSPACE, Chat, ChatEnded, new_text, tools_failed, tools_used
+from helper.chats import SavedChats
 
 HOST = "127.0.0.1"
 PORT = 8737
+# Starts Claude Code for the chat with this id; True: goes on with a saved chat
+StartChat = Callable[[str, bool], Chat]
 BROWSERS = ("google-chrome", "chromium")  # the first one found is used
 # The page may load only its own files, and no other page may show it
 PAGE_RULES = (
@@ -55,9 +59,15 @@ class Conversation:
     """A chat and its messages, as the window shows them. A thread reads all
     that Claude Code says, so it goes on when the window is closed."""
 
-    def __init__(self, start_chat: Callable[[], Chat]):
-        self.id = secrets.token_hex(8)
-        self.messages: list[dict] = []
+    def __init__(
+        self, start_chat: StartChat, saved: SavedChats | None = None, old_id: str | None = None
+    ):
+        """`old_id` opens a saved chat. Without `saved` nothing is saved."""
+        self.id = old_id or str(uuid.uuid4())
+        self.messages: list[dict] = (saved.messages(old_id) or []) if old_id else []
+        self._old = old_id is not None
+        self._saved = saved
+        self._closing = False
         self.busy = False
         self._start_chat = start_chat
         self._stopped = False
@@ -71,13 +81,17 @@ class Conversation:
     def ask(self, question: str) -> None:
         """Sends a question; `busy` is True until the answer is complete."""
         self._add("you", question)
+        if self._chat is None and self._old and not self._saved.can_continue(self.id):
+            self._add("error", "Claude Code no longer has this chat. Please start a new one.")
+            return
         try:
             if self._chat is None:
-                self._chat = self._start_chat()
+                self._chat = self._start_chat(self.id, self._old)
                 self._thread = threading.Thread(target=self._read, daemon=True)
                 self._thread.start()
             self.busy = True
             self._stopped = False
+            self._save()
             self._chat.send(question)
         except OSError as error:
             self._add("error", f"Claude Code does not start: {error}")
@@ -114,6 +128,7 @@ class Conversation:
     def close(self) -> None:
         if self._chat is None:
             return
+        self._closing = True
         self._chat.kill()
         self._thread.join()
         self._chat.close()
@@ -123,15 +138,25 @@ class Conversation:
         self.messages.append(message)
         return message
 
+    def _save(self) -> None:
+        if self._saved is None:
+            return
+        try:
+            self._saved.save(self.id, self.messages)
+        except OSError as error:
+            self._add("error", f"The chat was not saved: {error}")
+
     def _read(self) -> None:
         try:
             for event in self._chat.events():
                 self._show(event)
         except ChatEnded as error:
-            self._add("error", f"The helper has ended, please start a new chat. {error}")
+            if not self._closing:
+                self._add("error", f"The helper has ended, please start a new chat. {error}")
         finally:
             for id_ in list(self._open):
                 self._cancel(id_)
+            self._save()
             self.busy = False
 
     def _show(self, event: dict) -> None:
@@ -177,6 +202,7 @@ class Conversation:
             self._add("error", str(event.get("result") or event.get("subtype")))
         self._stopped = False
         self._turn_start = None
+        self._save()
         self.busy = False
 
     def _question(self, event: dict) -> None:
@@ -199,17 +225,19 @@ class Conversation:
 
 def create_app(
     key: str,
-    start_chat: Callable[[], Chat],
+    start_chat: StartChat,
     folder: str = "",
     port: int = PORT,
     notes_folder: Path | None = None,
+    saved: SavedChats | None = None,
 ) -> Flask:
-    """`folder` is only shown. Without `notes_folder` there are no notes. Give the window a ticket of app.new_ticket()."""
+    """`folder` is only shown. Without `notes_folder` there are no notes,
+    without `saved` no saved chats. Give the window a ticket of app.new_ticket()."""
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1_000_000
     address = f"{HOST}:{port}"
     lock = threading.Lock()  # requests come in several threads
-    app.conversation = Conversation(start_chat)
+    app.conversation = Conversation(start_chat, saved)
     tickets: set[str] = set()
 
     def new_ticket() -> str:
@@ -270,6 +298,7 @@ def create_app(
             "id": conversation.id,
             "messages": conversation.messages,
             "notes": notes_folder is not None,
+            "saved": saved is not None,
         }
 
     @app.post("/ask")
@@ -303,8 +332,43 @@ def create_app(
     @app.post("/new")
     def new():
         with lock:
-            old, app.conversation = app.conversation, Conversation(start_chat)
-        old.close()
+            change_chat()
+        return {}
+
+    def change_chat(old_id: str | None = None) -> None:
+        # First closed, then read: closing saves the last messages
+        app.conversation.close()
+        app.conversation = Conversation(start_chat, saved, old_id)
+
+    def saved_id() -> str:
+        """The id in the request, only if it is a saved chat of this project."""
+        body = request.get_json()
+        id_ = body.get("id") if isinstance(body, dict) else None
+        if saved is None or id_ not in [chat["id"] for chat in saved.all()]:
+            abort(404)
+        return id_
+
+    @app.get("/chats")
+    def chats():
+        if saved is None:
+            abort(404)
+        return {"chats": saved.all()}
+
+    @app.post("/chats/open")
+    def open_chat():
+        with lock:
+            id_ = saved_id()
+            if id_ != app.conversation.id:
+                change_chat(id_)
+        return {}
+
+    @app.post("/chats/delete")
+    def delete_chat():
+        with lock:
+            id_ = saved_id()
+            if id_ == app.conversation.id:
+                change_chat()
+            saved.delete(id_)
         return {}
 
     @app.get("/notes")
@@ -353,19 +417,26 @@ def main() -> None:
             parser.error("the locked helper has its own folder")
         folder = WORKSPACE
         folder.mkdir(exist_ok=True)
-        command = strict.command(folder)
-        notes_folder = None
+        notes_folder = saved = None
+
+        def start_chat(*_) -> Chat:
+            return Chat(strict.command(folder), folder)
+
     else:
         folder = (args.folder or Path()).resolve()
         if not folder.is_dir():
             parser.error(f"there is no folder {folder}")
         notes_folder = notes.folder_of(folder)
         notes_folder.mkdir(parents=True, exist_ok=True)
-        command = normal.command(notes_folder)
+        saved = SavedChats(folder)
+
+        def start_chat(id_: str, go_on: bool) -> Chat:
+            return Chat(normal.command(notes_folder, id_, go_on), folder)
+
     logging.getLogger("werkzeug").setLevel(logging.ERROR)  # no line per request
     key = secrets.token_urlsafe(32)
     shown_folder = f"{folder} (locked)" if args.locked else str(folder)
-    app = create_app(key, lambda: Chat(command, folder), shown_folder, PORT, notes_folder)
+    app = create_app(key, start_chat, shown_folder, PORT, notes_folder, saved)
     try:
         server = make_server(HOST, PORT, app, threaded=True)
     except SystemExit:  # the port is in use, werkzeug has said so

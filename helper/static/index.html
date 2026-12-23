@@ -8,6 +8,7 @@
   <script src="/static/markdown-it.min.js" defer></script>
   <script src="/static/window.js" defer></script>
   <script src="/static/notes.js" defer></script>
+  <script src="/static/chats.js" defer></script>
 </head>
 <body>
   <header>
@@ -15,6 +16,7 @@
     <nav>
       <button id="save-note" type="button" hidden>Save as note</button>
       <button id="open-notes" type="button" hidden>Notes</button>
+      <button id="open-chats" type="button" hidden>Chats</button>
       <button id="new" type="button">New chat</button>
     </nav>
   </header>
@@ -38,6 +40,14 @@
     <div id="note-list"></div>
     <pre id="note-text" tabindex="0"></pre>
     <p id="notes-status" role="status"></p>
+  </dialog>
+  <dialog id="chats" aria-label="Chats">
+    <header>
+      <strong>Chats of this project</strong>
+      <button id="close-chats" type="button">Close</button>
+    </header>
+    <div id="chat-list"></div>
+    <p id="chats-status" role="status"></p>
   </dialog>
 </body>
 </html>

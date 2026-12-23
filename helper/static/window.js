@@ -13,11 +13,13 @@ const stop = document.getElementById("stop");
 const newChat = document.getElementById("new");
 const saveNote = document.getElementById("save-note");
 const openNotes = document.getElementById("open-notes");
+const openChats = document.getElementById("open-chats");
 
 let shownId = null;
 let shown = [];
 let problem = ""; // of the last click, until the next one works
 let busy = false;
+let saved = false; // whether the chats are saved
 let timer = null;
 
 // HTML in an answer stays text (html: false), and images are off: loading one
@@ -113,6 +115,8 @@ function show(chat) {
   setBusy(chat.busy);
   folder.textContent = chat.folder;
   openNotes.hidden = saveNote.hidden = !chat.notes; // the locked helper has none
+  saved = chat.saved;
+  openChats.hidden = !saved;
   saveNote.disabled = busy || !chat.messages.length;
   const waiting = chat.messages.some((message) => message.state === "open");
   statusLine.textContent = problem || (waiting ? "Waiting for your answer" : busy ? "Working…" : "");
@@ -167,11 +171,15 @@ stop.addEventListener("click", async () => {
   question.focus();
 });
 
+// Before another chat is shown: false if the user wants to stay
+function mayLeaveChat() {
+  if (!list.children.length) return true;
+  if (!saved) return confirm("The questions and answers of this chat will be lost. Go on?");
+  return !busy || confirm("Claude is still working in this chat. Stop it and go on?");
+}
+
 newChat.addEventListener("click", async () => {
-  const warning =
-    "Start a new chat? The questions and answers of this chat will be lost." +
-    (openNotes.hidden ? "" : " Your notes stay.");
-  if (list.children.length && !confirm(warning)) return;
+  if (!mayLeaveChat()) return;
   await act("/new", {});
   question.focus();
 });

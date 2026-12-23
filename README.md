@@ -66,8 +66,14 @@ they are not mixed with these. The locked helper has no notes.
 
 ### The conversation
 
-One Claude Code stays open and remembers the conversation until the chat ends;
-the conversation is not saved.
+One Claude Code stays open and remembers the conversation. "Chats" shows the saved
+chats of the project, to read them, go on with them or delete them.
+
+A chat is saved in two parts: what the window showed in
+`~/.local/share/ai-helper/chats`, and the memory of Claude Code in `~/.claude`, as
+for a chat in the terminal. Claude Code deletes its part when the chat was not used
+for 30 days (its setting `cleanupPeriodDays`); then the chat can be read, but not
+continued. "Delete" erases both parts. The locked helper saves nothing.
 
 The locked helper lives in `~/ai-helper-workspace`, made at the first start. It
 can only read and search there, and see the names of the other open Claude sessions, but not write to them.

@@ -62,6 +62,12 @@ async function call(path, body) {
   return response.json();
 }
 
+const RISKS = {
+  file: "Changes or reads a file",
+  careful: "Look carefully",
+  danger: "Can do lasting damage",
+};
+
 // Claude wants to use a tool. Everything it wants to do is shown, only as text
 function showQuestion(element, message) {
   const title = document.createElement("strong");
@@ -69,6 +75,14 @@ function showQuestion(element, message) {
   const details = document.createElement("pre");
   details.textContent = message.text;
   element.replaceChildren(title, details);
+  const risk = message.risk; // chats saved earlier have none
+  if (risk) {
+    const label = document.createElement("p");
+    label.className = "risk";
+    label.textContent = `${RISKS[risk.level]}: ${risk.reason}`;
+    title.after(label);
+    element.classList.add(risk.level);
+  }
   if (message.state !== "open") {
     const state = document.createElement("span");
     state.className = "state";
@@ -77,7 +91,10 @@ function showQuestion(element, message) {
     return;
   }
   element.classList.add("open");
-  for (const [label, allow] of [["Allow", true], ["Refuse", false]]) {
+  const buttons = [["Allow", true], ["Refuse", false]];
+  // A quick click on the usual place must not allow something dangerous
+  if (risk?.level === "danger") buttons.reverse();
+  for (const [label, allow] of buttons) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = label;

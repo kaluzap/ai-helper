@@ -27,7 +27,7 @@ from pathlib import Path
 from flask import Flask, abort, request
 from werkzeug.serving import make_server
 
-from helper import normal, notes, strict
+from helper import normal, notes, risk, strict
 from helper.chat import WORKSPACE, Chat, ChatEnded, new_text, tools_failed, tools_used
 from helper.chats import SavedChats, one_line, title
 
@@ -35,6 +35,8 @@ HOST = "127.0.0.1"
 PORT = 8737
 # Starts Claude Code for the chat with this id; True: goes on with a saved chat
 StartChat = Callable[[str, bool], Chat]
+# The level and the reason for a tool and its input, see helper/risk.py
+Rate = Callable[[str, dict], dict]
 BROWSERS = ("google-chrome", "chromium")  # the first one found is used
 # The page may load only its own files, and no other page may show it
 PAGE_RULES = (
@@ -60,7 +62,11 @@ class Conversation:
     that Claude Code says, so it goes on when the window is closed."""
 
     def __init__(
-        self, start_chat: StartChat, saved: SavedChats | None = None, old_id: str | None = None
+        self,
+        start_chat: StartChat,
+        rate: Rate,
+        saved: SavedChats | None = None,
+        old_id: str | None = None,
     ):
         """`old_id` opens a saved chat. Without `saved` nothing is saved."""
         self.id = old_id or str(uuid.uuid4())
@@ -71,6 +77,7 @@ class Conversation:
         self._closing = False
         self.busy = False
         self._start_chat = start_chat
+        self._rate = rate
         self._stopped = False
         self._chat: Chat | None = None
         self._thread: threading.Thread | None = None
@@ -221,6 +228,7 @@ class Conversation:
         # First known, then shown: a fast click must find it
         message = {"role": "question", "text": text, "id": id_, "state": "open"}
         message["tool"] = request["tool_name"]
+        message["risk"] = self._rate(request["tool_name"], request["input"])
         self._open[id_] = (event, message)
         self.messages.append(message)
 
@@ -238,13 +246,17 @@ def create_app(
     notes_folder: Path | None = None,
     saved: SavedChats | None = None,
 ) -> Flask:
-    """`folder` is only shown. Without `notes_folder` there are no notes,
+    """`folder` is where Claude works. Without `notes_folder` there are no notes,
     without `saved` no saved chats. Give the window a ticket of app.new_ticket()."""
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1_000_000
     address = f"{HOST}:{port}"
     lock = threading.Lock()  # requests come in several threads
-    app.conversation = Conversation(start_chat, saved)
+
+    def rate(tool: str, tool_input: dict) -> dict:
+        return risk.rate(tool, tool_input, Path(folder), notes_folder)
+
+    app.conversation = Conversation(start_chat, rate, saved)
     tickets: set[str] = set()
 
     def new_ticket() -> str:
@@ -346,7 +358,7 @@ def create_app(
     def change_chat(old_id: str | None = None) -> None:
         # First closed, then read: closing saves the last messages
         app.conversation.close()
-        app.conversation = Conversation(start_chat, saved, old_id)
+        app.conversation = Conversation(start_chat, rate, saved, old_id)
 
     def saved_id() -> str:
         """The id in the request, only if it is a saved chat of this project."""

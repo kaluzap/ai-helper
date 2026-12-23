@@ -190,6 +190,7 @@ def test_only_the_user_answers_a_question(client, allow, state):
     question = open_question(client)
     assert question["state"] == "open"
     assert (question["tool"], question["text"]) == ("Bash", "command: ls")
+    assert question["risk"]["level"] == "careful"
     for wrong in ("yes", 1, None):
         assert answer(client, id="q1", allow=wrong) == 400
     assert answer(client, id="other", allow=True) == 409

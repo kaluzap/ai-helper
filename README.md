@@ -48,6 +48,18 @@ Claude asks before risky actions. What your Claude Code settings allow already
 runs without a question, as in the terminal. Unlike there, the helper also asks
 before each message to another Claude session. There is no auto mode.
 
+The colour of a card says how carefully to look:
+
+| Colour | When |
+| --- | --- |
+| Blue | A file in the project, or a note |
+| Orange | Commands, files outside the project, the internet, messages to other sessions, and everything unknown |
+| Red | Known dangerous parts, such as `rm`, `sudo` or `git push`, and sensitive files such as `~/.ssh` |
+
+Fixed rules in `helper/risk.py` decide this, not Claude. They miss what they do not
+know, for example a script that deletes files: orange does not mean harmless. On a
+red card, "Refuse" is the first button.
+
 ### Chats
 
 "Chats" lists the saved chats of the project. The name of a chat is its first
@@ -109,6 +121,7 @@ Chrome window  <->  local web server (Flask)  <->  Claude Code
 | `helper/window.py` | The web server and the conversation |
 | `helper/chat.py` | Talks to the Claude Code process |
 | `helper/normal.py`, `helper/strict.py` | How the normal and the locked Claude Code are started |
+| `helper/risk.py` | The colour of a permission card |
 | `helper/notes.py`, `helper/chats.py` | The files of the notes and the saved chats |
 | `helper/static/` | The page |
 

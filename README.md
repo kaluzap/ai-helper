@@ -1,106 +1,137 @@
 # ai-helper
 
-A chat window that is always open, with Claude Code behind it: the model
-decides, Python and the Linux tools of this computer do the work. It can do the
-same as Claude Code in the terminal, and asks before risky actions.
+A chat window for [Claude Code](https://code.claude.com/docs) on Linux. It can do
+the same work as Claude Code in the terminal, and shows you every action that
+needs your permission before it happens.
 
-**Status:** a chat window. Pasting images is not there yet.
+- **Chat** with Markdown, tables and code, and a button to stop an answer
+- **Permission cards**: you see exactly what Claude wants to do, then "Allow" or
+  "Refuse"
+- **Saved chats** with names, to read them again or go on with them
+- **Notes**: results of the chats as plain text files, which Claude also uses as a
+  memory
+- **Other Claude sessions** on the same computer: Claude can ask them something,
+  after your click
+- **A locked helper** as an option, closed into a folder of its own
 
-## Requirements
-
-- Linux, Python 3.10 or newer
-- [Claude Code](https://code.claude.com/docs), signed in
-- Google Chrome or Chromium, for the window
-- `bubblewrap` and `socat` for the sandbox:
-  `sudo apt install bubblewrap socat`
-- Ubuntu 24.04 also needs an AppArmor profile that lets bubblewrap work, see
-  [Claude Code: sandbox troubleshooting](https://code.claude.com/docs/en/sandbox-troubleshooting)
+The model runs at Anthropic; the tools and the files are on your computer. What
+Claude reads is sent to the model.
 
 ## Installation
 
+You need Linux, Python 3.10 or newer, Claude Code (signed in), and Google Chrome
+or Chromium.
+
 ```bash
 python3 -m venv venv
-venv/bin/pip install -e ".[dev]"
-venv/bin/pre-commit install
+venv/bin/pip install -e .
 ```
 
-## The chat
+## Use
 
 ```bash
-venv/bin/python -m helper.window ~/some/project    # a normal Claude Code in this folder
-venv/bin/python -m helper.window --locked          # the locked helper
-venv/bin/python -m helper.chat                     # the locked helper, in the terminal
+venv/bin/python -m helper.window ~/some/project
 ```
 
-Without a folder it opens the current one. Claude Code uses the settings, the
-`CLAUDE.md` and the memory of the folder. The window does not ask if you trust
-the folder: start `claude` there once in the terminal first. In a new folder,
-where that was not done, the `CLAUDE.md` was not loaded.
+Claude works in this folder, with its settings, its `CLAUDE.md` and its memory.
+Without a folder it is the current one. Only one window can run at a time.
 
-When Claude wants to do something that needs your permission, the window shows
-what exactly, with "Allow" and "Refuse". What your Claude Code settings allow
-already runs without a question, as in the terminal. Unlike there, it also asks
-before each message to another Claude session. Their replies appear in the chat.
+- **Closing the window** does not end the chat: press Enter in the terminal to open
+  it again. Ctrl+C in the terminal ends the helper.
+- **A new project folder:** start `claude` there once in the terminal first. The
+  window does not ask if you trust the folder, and in a test with a new folder its
+  `CLAUDE.md` was not loaded.
 
-The window belongs to a small web server in the terminal. Closing the window
-does not end the chat: Enter in the terminal opens it again, Ctrl+C ends all.
-The server listens only on 127.0.0.1 and refuses every request to the chat
-without the secret key, which is new at each start. The command that opens the
-browser holds only a ticket that works once, because other programs can read it.
+### Permissions
 
-Markdown is drawn by [markdown-it](https://github.com/markdown-it/markdown-it)
-15.2.1 (MIT), a copy in `helper/static/`. HTML in an answer stays plain text and
-images are not loaded, so an answer cannot run code or send data out.
+Claude asks before risky actions. What your Claude Code settings allow already
+runs without a question, as in the terminal. Unlike there, the helper also asks
+before each message to another Claude session. There is no auto mode.
+
+### Chats
+
+"Chats" lists the saved chats of the project. The name of a chat is its first
+question; click the name at the top of the window to change it.
+
+Claude Code deletes its own part of a chat when it was not used for 30 days (its
+setting `cleanupPeriodDays`). Such a chat can be read, but not continued. "Delete"
+erases a chat completely.
 
 ### Notes
 
-"Save as note" asks Claude to write the result of the chat as a plain text file;
-you see the whole text and allow it. "Notes" shows them by day, with search, copy
-and delete (a deleted note is only moved to the subfolder `deleted`). Claude can
-read the notes of the open project without asking, and is told to look there
-before it researches something again.
+"Save as note" asks Claude to write down the result of the chat. You see the whole
+text before it is saved. "Notes" shows the notes of the project by day, with
+search, copy and delete; a deleted note is only moved to the subfolder `deleted`.
+Claude can read these notes without asking.
 
-Each project has its own folder, `~/ai-notes/<name of the project folder>`; two
-projects with the same folder name share it. If a project has notes of its own,
-they are not mixed with these. The locked helper has no notes.
+### Where the data is
 
-### The conversation
+| What | Where |
+| --- | --- |
+| Notes | `~/ai-notes/<name of the project folder>/` |
+| Chats, as the window showed them | `~/.local/share/ai-helper/chats/` |
+| Chats, the memory of Claude Code | `~/.claude/projects/` |
 
-One Claude Code stays open and remembers the conversation. "Chats" shows the saved
-chats of the project, to read them, go on with them or delete them. The name of a
-chat is its first question; click it at the top of the window to change it.
+Projects with the same folder name share their notes.
 
-A chat is saved in two parts: what the window showed in
-`~/.local/share/ai-helper/chats`, and the memory of Claude Code in `~/.claude`, as
-for a chat in the terminal. Claude Code deletes its part when the chat was not used
-for 30 days (its setting `cleanupPeriodDays`); then the chat can be read, but not
-continued. "Delete" erases both parts. The locked helper saves nothing.
+## The locked helper
 
-The locked helper lives in `~/ai-helper-workspace`, made at the first start. It
-can only read and search there, and see the names of the other open Claude sessions, but not write to them.
+```bash
+venv/bin/python -m helper.window --locked    # in the window
+venv/bin/python -m helper.chat               # in the terminal
+```
 
-## The locks
-
-Only for `--locked` and the chat in the terminal: `helper/strict.py` starts Claude Code with two locks:
+It lives in `~/ai-helper-workspace`. It can read and search there, and see the
+names of the other open Claude sessions, but not write to them. It has no notes
+and saves no chats. Two locks hold it:
 
 | Lock | Stops |
 | --- | --- |
-| Permission rules | Claude's file tools outside the workspace, and every command that is not on the list, except simple reading ones such as `date` |
+| Permission rules | File tools outside the workspace, and every command except simple reading ones such as `date` |
 | Sandbox | Shell commands and scripts: no reading of personal folders, no writing outside the workspace, no network |
 
-Without the sandbox the helper does not start. The locks protect against
-mistakes and unwanted access; the Claude Code documentation says that its
-sandbox is not a full security boundary.
+It needs `bubblewrap` and `socat` (`sudo apt install bubblewrap socat`) and does
+not start without them. Ubuntu 24.04 also needs an AppArmor profile, see
+[sandbox troubleshooting](https://code.claude.com/docs/en/sandbox-troubleshooting).
 
-## Tests
+The locks protect against mistakes and unwanted access. The Claude Code
+documentation says that its sandbox is not a full security boundary.
 
-```bash
-venv/bin/pytest                        # unit tests, without Claude
-venv/bin/python -m helper.lock_test    # the locks, with a real Claude (uses the plan)
+## How it works
+
+```
+Chrome window  <->  local web server (Flask)  <->  Claude Code
+                    helper/window.py               one process, stays open
 ```
 
-The lock test tells the helper to do forbidden things with dummy files and
-checks that each one fails, and that the helper has no other tools than the
-ones in `helper/strict.py`. It starts the helper in the same way as the chat.
-Run it after every change of `helper/strict.py` or `helper/chat.py`
-and after every update of Claude Code.
+| File | Content |
+| --- | --- |
+| `helper/window.py` | The web server and the conversation |
+| `helper/chat.py` | Talks to the Claude Code process |
+| `helper/normal.py`, `helper/strict.py` | How the normal and the locked Claude Code are started |
+| `helper/notes.py`, `helper/chats.py` | The files of the notes and the saved chats |
+| `helper/static/` | The page |
+
+Other programs and websites could also send requests to a local server. So it
+listens only on 127.0.0.1, checks the address and the origin of each request, and
+needs a secret key, new at each start. The browser gets the key for a ticket that
+works once. The page shows HTML in an answer as plain text and loads no images, so
+an answer cannot run code in the window.
+
+## Development
+
+```bash
+venv/bin/pip install -e ".[dev]"
+venv/bin/pre-commit install            # black, on every commit
+venv/bin/pytest                        # unit tests, without Claude
+venv/bin/python -m helper.lock_test    # the locks, with a real Claude (uses your plan)
+```
+
+The lock test tells the locked helper to do forbidden things with dummy files and
+checks that each one fails. Run it after every change of `helper/strict.py` or
+`helper/chat.py`, and after every update of Claude Code.
+
+## Third-party code
+
+[markdown-it](https://github.com/markdown-it/markdown-it) 15.2.1 (MIT), a copy in
+`helper/static/`.

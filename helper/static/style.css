@@ -7,7 +7,7 @@
   --bar: light-dark(#e9ecef, #2a2c30);
   --button: light-dark(#d0d5da, #43464d);
   --button-over: light-dark(#bfc5cb, #52565e);
-  --you: light-dark(#e8f0fb, #2b3a50);
+  --you: light-dark(#d2e3f8, #2b3a50);
   --code: light-dark(#f2f4f6, #2a2c30);
   --link: light-dark(#0b57d0, #8ab4f8);
   --careful: light-dark(#9a5200, #ffb35c);
@@ -90,7 +90,8 @@ main { flex: 1; overflow-y: auto; padding: 16px; }
 form { display: flex; gap: 8px; padding: 8px 16px 16px; }
 
 textarea { flex: 1; resize: none; padding: 8px; border: 1px solid var(--line);
-  border-radius: 8px; background: var(--back); color: inherit; font: inherit; }
+  border-radius: 8px; background: var(--you); color: inherit; font: inherit; }
+textarea::placeholder { color: var(--quiet); }
 
 button { padding: 6px 14px; border: 1px solid transparent; border-radius: 8px;
   background: var(--button); color: inherit; font: inherit; cursor: pointer; }

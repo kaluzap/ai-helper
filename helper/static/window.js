@@ -24,6 +24,7 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const MAX_IMAGES = 5;
 const MAX_IMAGE = 3_750_000;
 const MAX_ALL_IMAGES = 7_000_000; // about 9.4 MB as base64
+const WINDOW_SIZE = [947, 587]; // of a new window: width and height in pixels
 
 let pasted = []; // the images for the next question: the file and its preview
 let shownId = null;
@@ -329,6 +330,8 @@ async function start() {
   const ticket = location.hash.slice(1);
   if (ticket) {
     history.replaceState(null, "", "/");
+    // Not with --window-size: a browser that is already running ignores it
+    window.resizeTo(...WINDOW_SIZE);
     try {
       const login = await call("/login", { ticket });
       key = login.key;

@@ -1,8 +1,8 @@
 # ai-helper
 
 A chat window that is always open, with Claude Code behind it: the model
-decides, Python and the Linux tools of this computer do the work. The helper
-is locked into its own folder and has no access to the rest of the computer.
+decides, Python and the Linux tools of this computer do the work. It can do the
+same as Claude Code in the terminal, and asks before risky actions.
 
 **Status:** a chat window. Pasting images is not there yet.
 
@@ -27,31 +27,44 @@ venv/bin/pre-commit install
 ## The chat
 
 ```bash
-venv/bin/python -m helper.window    # in a window of its own
-venv/bin/python -m helper.chat      # in the terminal, to try it without a window
+venv/bin/python -m helper.window ~/some/project    # a normal Claude Code in this folder
+venv/bin/python -m helper.window --locked          # the locked helper
+venv/bin/python -m helper.chat                     # the locked helper, in the terminal
 ```
+
+Without a folder it opens the current one. Claude Code uses the settings, the
+`CLAUDE.md` and the memory of the folder. The window does not ask if you trust
+the folder: start `claude` there once in the terminal first. In a new folder,
+where that was not done, the `CLAUDE.md` was not loaded.
+
+When Claude wants to do something that needs your permission, the window shows
+what exactly, with "Allow" and "Refuse". What your Claude Code settings allow
+already runs without a question, as in the terminal. Unlike there, it also asks
+before each message to another Claude session. Their replies appear in the chat.
 
 The window belongs to a small web server in the terminal. Closing the window
 does not end the chat: Enter in the terminal opens it again, Ctrl+C ends all.
 The server listens only on 127.0.0.1 and refuses every request to the chat
-without the secret key, which is new at each start.
+without the secret key, which is new at each start. The command that opens the
+browser holds only a ticket that works once, because other programs can read it.
 
 Markdown is drawn by [markdown-it](https://github.com/markdown-it/markdown-it)
 15.2.1 (MIT), a copy in `helper/static/`. HTML in an answer stays plain text and
 images are not loaded, so an answer cannot run code or send data out.
 
-One locked Claude Code stays open and remembers the conversation until the
-chat ends; nothing of it is saved. Its folder is `~/ai-helper-workspace`,
-made at the first start. For now it can only read and search there,
-and see the names of the other open Claude sessions, but not write to them.
+One Claude Code stays open and remembers the conversation until the chat ends;
+the conversation is not saved.
+
+The locked helper lives in `~/ai-helper-workspace`, made at the first start. It
+can only read and search there, and see the names of the other open Claude sessions, but not write to them.
 
 ## The locks
 
-`helper/strict.py` starts Claude Code with two locks:
+Only for `--locked` and the chat in the terminal: `helper/strict.py` starts Claude Code with two locks:
 
 | Lock | Stops |
 | --- | --- |
-| Permission rules | Claude's file tools outside the workspace, and every command that is not on the list |
+| Permission rules | Claude's file tools outside the workspace, and every command that is not on the list, except simple reading ones such as `date` |
 | Sandbox | Shell commands and scripts: no reading of personal folders, no writing outside the workspace, no network |
 
 Without the sandbox the helper does not start. The locks protect against

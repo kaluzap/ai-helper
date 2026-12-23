@@ -1,10 +1,10 @@
 """
-One conversation with the strict helper: a locked Claude Code that stays open,
-so it remembers the earlier questions. Nothing of the chat is saved.
+One conversation with a Claude Code that stays open, so it remembers the
+earlier questions. Nothing of the chat is saved.
 
     venv/bin/python -m helper.chat
 
-is a simple chat in the terminal, to try it without a window.
+is a simple chat with the locked helper in the terminal, without a window.
 """
 
 import json
@@ -18,7 +18,7 @@ from pathlib import Path
 
 from helper import strict
 
-# The own folder of the helper, outside of this repository
+# The own folder of the locked helper, outside of this repository
 WORKSPACE = Path.home() / "ai-helper-workspace"
 
 
@@ -29,18 +29,14 @@ class ChatEnded(Exception):
 class Chat:
     """Use it with `with`, or call close() at the end."""
 
-    def __init__(
-        self,
-        workspace: Path,
-        extra_allowed: tuple[str, ...] = (),
-        model: str = strict.DEFAULT_MODEL,
-    ):
+    def __init__(self, command: list[str], folder: Path):
+        """`command` is from helper/strict.py or helper/normal.py."""
         # A file and not a pipe: nobody reads it in between, a pipe could get full
         self._errors = tempfile.TemporaryFile("w+")
         self._input_lock = threading.Lock()  # stop() comes from another thread
         self._process = subprocess.Popen(
-            strict.command(workspace, extra_allowed, model),
-            cwd=workspace,
+            command,
+            cwd=folder,
             env=strict.environment(),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -54,19 +50,27 @@ class Chat:
     def ask(self, question: str) -> Iterator[dict]:
         """Sends a question and gives the events of the answer as they come;
         the last one has the type 'result'. Read them all before the next
-        question. Raises ChatEnded if Claude Code ends before that."""
-        message = {"type": "user", "message": {"role": "user", "content": question}}
-        self._send(message)
+        question. Raises ChatEnded if Claude Code ends before that.
+        Only for the locked helper: a normal one also works without a
+        question, e.g. when another session writes to it."""
+        self.send(question)
+        for event in self.events():
+            yield event
+            if event.get("type") == "result":
+                return
+
+    def send(self, question: str) -> None:
+        self._send({"type": "user", "message": {"role": "user", "content": question}})
+
+    def events(self) -> Iterator[dict]:
+        """All events as they come. Raises ChatEnded when Claude Code ends."""
         for line in self._process.stdout:
             try:
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if not isinstance(event, dict):
-                continue
-            yield event
-            if event.get("type") == "result":
-                return
+            if isinstance(event, dict):
+                yield event
         raise ChatEnded(self._error_text())
 
     def stop(self) -> None:
@@ -74,6 +78,19 @@ class Chat:
         with is_error. Does nothing if there is no answer to stop."""
         request = {"subtype": "interrupt"}
         self._send({"type": "control_request", "request_id": "stop", "request": request})
+
+    def answer(self, event: dict, allow: bool) -> None:
+        """Answers a 'control_request' event: may Claude use this tool, with
+        exactly this input? Other requests are not supported."""
+        request = event["request"]
+        response = {"subtype": "success", "request_id": event["request_id"]}
+        if request.get("subtype") != "can_use_tool":
+            response |= {"subtype": "error", "error": "Not supported"}
+        elif allow:
+            response["response"] = {"behavior": "allow", "updatedInput": request["input"]}
+        else:
+            response["response"] = {"behavior": "deny", "message": "The user refused this."}
+        self._send({"type": "control_response", "response": response})
 
     def kill(self) -> None:
         """Ends Claude Code and all it started, at once. May be called from
@@ -149,7 +166,7 @@ def tools_failed(event: dict) -> list[str]:
 def main() -> None:
     WORKSPACE.mkdir(exist_ok=True)
     print(f"Folder of the helper: {WORKSPACE}. End with Ctrl+D.")
-    with Chat(WORKSPACE) as chat:
+    with Chat(strict.command(WORKSPACE), WORKSPACE) as chat:
         while True:
             try:
                 question = input("\n> ").strip()

@@ -3,7 +3,7 @@ import threading
 
 import pytest
 
-from helper import chat, strict
+from helper import chat
 from helper.chat import Chat, ChatEnded
 
 # Stands in for Claude Code: counts the questions, so a new process would show
@@ -24,9 +24,8 @@ for line in sys.stdin:
 
 
 @pytest.fixture
-def fake_chat(monkeypatch, tmp_path):
-    monkeypatch.setattr(strict, "command", lambda *_: [sys.executable, "-c", FAKE])
-    with Chat(tmp_path) as fake:
+def fake_chat(tmp_path):
+    with Chat([sys.executable, "-c", FAKE], tmp_path) as fake:
         yield fake
 
 

@@ -1,7 +1,9 @@
 "use strict";
 
-// The secret key of this start of the server, see helper/window.py
-const key = location.hash.slice(1);
+// The secret key of this start of the server, see helper/window.py. It is kept
+// for a reload of this window only
+let key = sessionStorage.getItem("key") ?? "";
+const folder = document.getElementById("folder");
 const list = document.getElementById("messages");
 const statusLine = document.getElementById("status");
 const form = document.getElementById("form");
@@ -11,7 +13,8 @@ const stop = document.getElementById("stop");
 const newChat = document.getElementById("new");
 
 let shownId = null;
-let shownTexts = [];
+let shown = [];
+let problem = ""; // of the last click, until the next one works
 let busy = false;
 let timer = null;
 
@@ -53,6 +56,30 @@ async function call(path, body) {
   return response.json();
 }
 
+// Claude wants to use a tool. Everything it wants to do is shown, only as text
+function showQuestion(element, message) {
+  const title = document.createElement("strong");
+  title.textContent = `Claude wants to use: ${message.tool}`;
+  const details = document.createElement("pre");
+  details.textContent = message.text;
+  element.replaceChildren(title, details);
+  if (message.state !== "open") {
+    const state = document.createElement("span");
+    state.className = "state";
+    state.textContent = message.state;
+    element.append(state);
+    return;
+  }
+  element.classList.add("open");
+  for (const [label, allow] of [["Allow", true], ["Refuse", false]]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", () => act("/answer", { id: message.id, allow }));
+    element.append(button);
+  }
+}
+
 function setBusy(value) {
   busy = value;
   send.disabled = busy;
@@ -64,23 +91,27 @@ function show(chat) {
   const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
   if (chat.id !== shownId) {
     list.replaceChildren();
-    shownTexts = [];
+    shown = [];
     shownId = chat.id;
   }
   chat.messages.forEach((message, i) => {
     let element = list.children[i];
     if (!element) {
       element = document.createElement("div");
-      element.className = `message ${message.role}`;
       list.append(element);
     }
-    if (shownTexts[i] === message.text) return;
-    shownTexts[i] = message.text;
-    if (message.role === "helper") element.innerHTML = markdown.render(message.text);
+    const now = JSON.stringify(message);
+    if (shown[i] === now) return;
+    shown[i] = now;
+    element.className = `message ${message.role}`;
+    if (message.role === "question") showQuestion(element, message);
+    else if (message.role === "helper") element.innerHTML = markdown.render(message.text);
     else element.textContent = message.text;
   });
   setBusy(chat.busy);
-  statusLine.textContent = busy ? "Working…" : "";
+  folder.textContent = chat.folder;
+  const waiting = chat.messages.some((message) => message.state === "open");
+  statusLine.textContent = problem || (waiting ? "Waiting for your answer" : busy ? "Working…" : "");
   if (atEnd) list.scrollTop = list.scrollHeight;
 }
 
@@ -92,7 +123,21 @@ async function refresh() {
     statusLine.textContent = error.message;
   }
   clearTimeout(timer);
-  if (busy) timer = setTimeout(refresh, 250);
+  // Also without a question: Claude can go on by itself, e.g. when another
+  // session has replied
+  timer = setTimeout(refresh, busy ? 250 : 2000);
+}
+
+// A click or a question: true if it worked
+async function act(path, body) {
+  try {
+    await call(path, body);
+    problem = "";
+  } catch (error) {
+    problem = error.message;
+  }
+  await refresh();
+  return !problem;
 }
 
 form.addEventListener("submit", async (event) => {
@@ -100,15 +145,8 @@ form.addEventListener("submit", async (event) => {
   const text = question.value;
   if (send.disabled || !text.trim()) return;
   send.disabled = true;
-  try {
-    await call("/ask", { question: text });
-  } catch (error) {
-    send.disabled = false;
-    statusLine.textContent = error.message;
-    return; // the question stays in the box
-  }
+  if (!(await act("/ask", { question: text }))) return; // the question stays in the box
   question.value = "";
-  await refresh();
   list.scrollTop = list.scrollHeight;
 });
 
@@ -121,26 +159,29 @@ question.addEventListener("keydown", (event) => {
 });
 
 stop.addEventListener("click", async () => {
-  try {
-    await call("/stop", {});
-  } catch (error) {
-    statusLine.textContent = error.message;
-  }
+  await act("/stop", {});
   question.focus();
 });
 
 newChat.addEventListener("click", async () => {
   if (list.children.length && !confirm("Start a new chat? This one is not saved.")) return;
-  try {
-    await call("/new", {});
-  } catch (error) {
-    statusLine.textContent = error.message;
-    return;
-  }
-  await refresh();
+  await act("/new", {});
   question.focus();
 });
 
-// Another window may have gone on with the chat
-window.addEventListener("focus", refresh);
-refresh();
+// The address holds a ticket that works once; it is changed for the key
+async function start() {
+  const ticket = location.hash.slice(1);
+  if (ticket) {
+    history.replaceState(null, "", "/");
+    try {
+      key = (await call("/login", { ticket })).key;
+      sessionStorage.setItem("key", key);
+    } catch (error) {
+      problem = error.message;
+    }
+  }
+  refresh();
+}
+
+start();

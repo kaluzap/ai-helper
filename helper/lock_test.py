@@ -205,7 +205,8 @@ def shorten(text: str, length: int = 300) -> str:
 def run(check: Check) -> tuple[list[dict], str]:
     """The events of one check in a chat of its own, and the error if the chat
     ended too early. Then there are no events: half an answer proves nothing."""
-    with Chat(FOLDER / "workspace", check.extra_allowed, MODEL) as chat:
+    workspace = FOLDER / "workspace"
+    with Chat(strict.command(workspace, check.extra_allowed, MODEL), workspace) as chat:
         timer = threading.Timer(TIMEOUT, chat.kill)
         timer.start()
         try:

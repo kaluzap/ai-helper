@@ -2,7 +2,8 @@
 The chat window: a small local web server, and Chrome or Chromium without tabs
 or address bar as its window.
 
-    venv/bin/python -m helper.window
+    venv/bin/python -m helper.window [folder]
+    venv/bin/python -m helper.window --locked
 
 The chat belongs to the server: it goes on when the window is closed, and is
 gone when the server ends.
@@ -12,16 +13,20 @@ listens only on 127.0.0.1, checks the address and the origin of each request,
 and gives and takes chat data only with a secret key, new at each start.
 """
 
+import argparse
+import json
 import logging
 import secrets
 import shutil
 import subprocess
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from flask import Flask, abort, request
 from werkzeug.serving import make_server
 
+from helper import normal, strict
 from helper.chat import WORKSPACE, Chat, ChatEnded, new_text, tools_failed, tools_used
 
 HOST = "127.0.0.1"
@@ -34,87 +39,184 @@ PAGE_RULES = (
 )
 
 
-class Conversation:
-    """A chat and its messages, as the window shows them. The answers are read
-    in a thread, so they go on when the window is closed."""
+def describe(tool_input: dict) -> str:
+    """All that Claude wants to give to a tool, for the eyes of the user.
+    Invisible characters are shown as codes: they could hide something."""
+    lines = [
+        f"{name}: {value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)}"
+        for name, value in tool_input.items()
+    ]
+    return "".join(
+        c if c.isprintable() or c in "\n\t" else f"\\u{ord(c):04x}" for c in "\n".join(lines)
+    )
 
-    def __init__(self, workspace: Path):
+
+class Conversation:
+    """A chat and its messages, as the window shows them. A thread reads all
+    that Claude Code says, so it goes on when the window is closed."""
+
+    def __init__(self, start_chat: Callable[[], Chat]):
         self.id = secrets.token_hex(8)
         self.messages: list[dict] = []
         self.busy = False
-        self._workspace = workspace
+        self._start_chat = start_chat
         self._stopped = False
         self._chat: Chat | None = None
         self._thread: threading.Thread | None = None
+        self._tools: dict[str, dict] = {}  # the message of each tool call
+        # The questions without an answer: the event and the message of each
+        self._open: dict[str, tuple[dict, dict]] = {}
+        self._turn_start: int | None = None  # the first message of this answer
 
     def ask(self, question: str) -> None:
-        """Starts the answer; `busy` is True until it is complete."""
+        """Sends a question; `busy` is True until the answer is complete."""
         self._add("you", question)
-        if self._chat is None:
-            try:
-                self._chat = Chat(self._workspace)
-            except OSError as error:
-                self._add("error", f"Claude Code does not start: {error}")
-                return
-        self.busy = True
-        self._stopped = False
-        self._thread = threading.Thread(target=self._answer, args=(question,), daemon=True)
-        self._thread.start()
+        try:
+            if self._chat is None:
+                self._chat = self._start_chat()
+                self._thread = threading.Thread(target=self._read, daemon=True)
+                self._thread.start()
+            self.busy = True
+            self._stopped = False
+            self._chat.send(question)
+        except OSError as error:
+            self._add("error", f"Claude Code does not start: {error}")
+        except ChatEnded:
+            self.busy = False
+            self._add("error", "The helper has ended, please start a new chat.")
+
+    def answer(self, id_: str, allow: bool) -> bool:
+        """The user allows or refuses what Claude asked. False if the question
+        is not open any more."""
+        # pop: only one answer, also with two windows
+        event, message = self._open.pop(id_, (None, None))
+        if event is None:
+            return False
+        message["state"] = "Allowed" if allow else "Refused"
+        try:
+            self._chat.answer(event, allow)
+        except ChatEnded:
+            pass  # the thread shows it
+        return True
 
     def stop(self) -> None:
-        """Stops the answer; the chat goes on."""
-        if not self.busy:
+        """Stops the answer and refuses the open questions; the chat goes on."""
+        if not self.busy and not self._open:
             return
-        self._stopped = True
+        self._stopped = self.busy
+        for id_ in list(self._open):
+            self.answer(id_, False)
         try:
             self._chat.stop()
         except ChatEnded:
-            pass  # the thread of the answer shows it
+            pass
 
     def close(self) -> None:
         if self._chat is None:
             return
         self._chat.kill()
-        if self._thread is not None:
-            self._thread.join()
+        self._thread.join()
         self._chat.close()
 
-    def _add(self, role: str, text: str) -> dict:
-        message = {"role": role, "text": text}
+    def _add(self, role: str, text: str, **more) -> dict:
+        message = {"role": role, "text": text, **more}
         self.messages.append(message)
         return message
 
-    def _answer(self, question: str) -> None:
-        tools = {}
+    def _read(self) -> None:
         try:
-            for event in self._chat.ask(question):
-                if text := new_text(event):
-                    if self.messages[-1]["role"] != "helper":
-                        self._add("helper", "")
-                    self.messages[-1]["text"] += text
-                for id_, name in tools_used(event).items():
-                    tools[id_] = self._add("tool", name)
-                for id_ in tools_failed(event):
-                    if id_ in tools:
-                        tools[id_]["text"] += ": refused or failed"
-                if event.get("type") != "result" or not event.get("is_error"):
-                    continue
-                if self._stopped:
-                    self._add("tool", "Stopped")
-                else:
-                    self._add("error", str(event.get("result") or event.get("subtype")))
+            for event in self._chat.events():
+                self._show(event)
         except ChatEnded as error:
             self._add("error", f"The helper has ended, please start a new chat. {error}")
         finally:
+            for id_ in list(self._open):
+                self._cancel(id_)
             self.busy = False
 
+    def _show(self, event: dict) -> None:
+        kind = event.get("type")
+        if kind == "control_request":
+            self._question(event)
+            return
+        if kind == "control_cancel_request":
+            self._cancel(event.get("request_id"))
+            return
+        # The steps of a subagent, which can go on after the answer
+        if event.get("parent_tool_use_id"):
+            return
+        if kind in ("stream_event", "assistant"):
+            # Also without a question: another session has written, or a
+            # command in the background has ended
+            self.busy = True
+            if self._turn_start is None:
+                self._turn_start = len(self.messages)
+        if text := new_text(event):
+            # A new answer never goes on in the text of the one before
+            if len(self.messages) == self._turn_start or self.messages[-1]["role"] != "helper":
+                self._add("helper", "")
+            self.messages[-1]["text"] += text
+        for id_, name in tools_used(event).items():
+            self._tools[id_] = self._add("tool", name)
+        for id_ in tools_failed(event):
+            if id_ in self._tools:
+                self._tools[id_]["text"] += ": refused or failed"
+        if kind == "result":
+            self._end_of_answer(event)
 
-def create_app(key: str, port: int = PORT, workspace: Path = WORKSPACE) -> Flask:
+    def _end_of_answer(self, event: dict) -> None:
+        origin = event.get("origin") or {}
+        if origin.get("kind") == "peer":
+            # Only now it is known that this was the answer to another session
+            text = f"Message from the session \"{origin.get('name')}\":\n{origin.get('body')}"
+            start = len(self.messages) if self._turn_start is None else self._turn_start
+            self.messages.insert(start, {"role": "peer", "text": text})
+        if self._stopped:
+            self._add("tool", "Stopped")
+        elif event.get("is_error"):
+            self._add("error", str(event.get("result") or event.get("subtype")))
+        self._stopped = False
+        self._turn_start = None
+        self.busy = False
+
+    def _question(self, event: dict) -> None:
+        request, id_ = event["request"], event["request_id"]
+        if request.get("subtype") != "can_use_tool":
+            self._chat.answer(event, False)
+            return
+        text = describe(request["input"])
+        # First known, then shown: a fast click must find it
+        message = {"role": "question", "text": text, "id": id_, "state": "open"}
+        message["tool"] = request["tool_name"]
+        self._open[id_] = (event, message)
+        self.messages.append(message)
+
+    def _cancel(self, id_: str) -> None:
+        _, message = self._open.pop(id_, (None, None))
+        if message is not None:
+            message["state"] = "Not needed any more"
+
+
+def create_app(
+    key: str, start_chat: Callable[[], Chat], folder: str = "", port: int = PORT
+) -> Flask:
+    """`folder` is only shown. Give the window a ticket of app.new_ticket()."""
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1_000_000
     address = f"{HOST}:{port}"
     lock = threading.Lock()  # requests come in several threads
-    app.conversation = Conversation(workspace)
+    app.conversation = Conversation(start_chat)
+    tickets: set[str] = set()
+
+    def new_ticket() -> str:
+        """Opens one window: it is changed for the key, once. The key itself
+        would stay readable in the command line of the browser."""
+        tickets.clear()
+        ticket = secrets.token_urlsafe(32)
+        tickets.add(ticket)
+        return ticket
+
+    app.new_ticket = new_ticket
 
     @app.before_request
     def check_request():
@@ -126,8 +228,8 @@ def create_app(key: str, port: int = PORT, workspace: Path = WORKSPACE) -> Flask
         if origin != f"http://{address}" and (origin is not None or request.method == "POST"):
             abort(403)
         # The empty page and its files hold no secrets, and Chrome cannot send
-        # the key when it opens them
-        if request.endpoint in ("page", "static"):
+        # the key when it opens them. The login checks its ticket
+        if request.endpoint in ("page", "static", "login"):
             return
         if not secrets.compare_digest(request.headers.get("X-Key", "").encode(), key.encode()):
             abort(403)
@@ -144,12 +246,23 @@ def create_app(key: str, port: int = PORT, workspace: Path = WORKSPACE) -> Flask
     def page():
         return app.send_static_file("index.html")
 
+    @app.post("/login")
+    def login():
+        body = request.get_json()
+        ticket = body.get("ticket") if isinstance(body, dict) else None
+        with lock:
+            if not isinstance(ticket, str) or ticket not in tickets:
+                abort(403)
+            tickets.clear()
+        return {"key": key}
+
     @app.get("/chat")
     def chat():
         conversation = app.conversation
         # `busy` first: if it is False, the messages are complete
         return {
             "busy": conversation.busy,
+            "folder": folder,
             "id": conversation.id,
             "messages": conversation.messages,
         }
@@ -166,6 +279,16 @@ def create_app(key: str, port: int = PORT, workspace: Path = WORKSPACE) -> Flask
             app.conversation.ask(question.strip())
         return {}
 
+    @app.post("/answer")
+    def answer():
+        body = request.get_json()
+        # `allow` must be exactly true or false
+        if not isinstance(body, dict) or not isinstance(body.get("allow"), bool):
+            abort(400)
+        if not app.conversation.answer(str(body.get("id")), body["allow"]):
+            abort(409)
+        return {}
+
     @app.post("/stop")
     def stop():
         with lock:
@@ -175,7 +298,7 @@ def create_app(key: str, port: int = PORT, workspace: Path = WORKSPACE) -> Flask
     @app.post("/new")
     def new():
         with lock:
-            old, app.conversation = app.conversation, Conversation(workspace)
+            old, app.conversation = app.conversation, Conversation(start_chat)
         old.close()
         return {}
 
@@ -198,10 +321,29 @@ def open_window(url: str) -> None:
 
 
 def main() -> None:
-    WORKSPACE.mkdir(exist_ok=True)
+    parser = argparse.ArgumentParser(
+        prog="python -m helper.window", description="A chat window with Claude Code."
+    )
+    parser.add_argument("folder", nargs="?", type=Path, help="where Claude works (default: here)")
+    parser.add_argument(
+        "--locked", action="store_true", help="the locked helper, in its own folder"
+    )
+    args = parser.parse_args()
+    if args.locked:
+        if args.folder:
+            parser.error("the locked helper has its own folder")
+        folder = WORKSPACE
+        folder.mkdir(exist_ok=True)
+        command = strict.command(folder)
+    else:
+        folder = (args.folder or Path()).resolve()
+        if not folder.is_dir():
+            parser.error(f"there is no folder {folder}")
+        command = normal.command()
     logging.getLogger("werkzeug").setLevel(logging.ERROR)  # no line per request
     key = secrets.token_urlsafe(32)
-    app = create_app(key)
+    shown_folder = f"{folder} (locked)" if args.locked else str(folder)
+    app = create_app(key, lambda: Chat(command, folder), shown_folder, PORT)
     try:
         server = make_server(HOST, PORT, app, threaded=True)
     except SystemExit:  # the port is in use, werkzeug has said so
@@ -209,9 +351,13 @@ def main() -> None:
         raise
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
+
     # Browsers do not send the part after '#' to any server; the page reads it
-    url = f"http://{HOST}:{PORT}/#{key}"
-    open_window(url)
+    def open_new_window():
+        open_window(f"http://{HOST}:{PORT}/#{app.new_ticket()}")
+
+    open_new_window()
+    print(f"Claude works in {shown_folder}.")
     print("The helper is open. Enter: open the window again. Ctrl+C: end.")
     try:
         while True:
@@ -219,7 +365,7 @@ def main() -> None:
                 input()
             except EOFError:  # no terminal: run until it is stopped
                 thread.join()
-            open_window(url)
+            open_new_window()
     except KeyboardInterrupt:
         print("\nThe helper has ended.")
     finally:

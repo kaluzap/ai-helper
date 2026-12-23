@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ai-helper"
 version = "0.1.0"
-description = "Chat window with a locked-in Claude Code behind it"
+description = "Chat window with Claude Code behind it"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["flask>=3"]

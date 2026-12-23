@@ -1,10 +1,12 @@
+import json
 import sys
 import time
 
 import pytest
 
-from helper import strict
-from helper.window import create_app
+from helper import normal
+from helper.chat import Chat
+from helper.window import create_app, describe
 
 KEY = "the-key"
 ADDRESS = "127.0.0.1:8737"
@@ -17,6 +19,7 @@ def send(**event):
     print(json.dumps(event), flush=True)
 def piece(text):
     send(type="stream_event", event={"delta": {"type": "text_delta", "text": text}})
+call = {"type": "tool_use", "id": "1", "name": "Read"}
 for line in sys.stdin:
     question = json.loads(line)["message"]["content"]
     if question == "crash":
@@ -26,9 +29,31 @@ for line in sys.stdin:
         assert json.loads(sys.stdin.readline())["request"] == {"subtype": "interrupt"}
         send(type="result", is_error=True, subtype="error_during_execution")
         continue
+    if question in ("permit", "permit and end"):
+        request = {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "ls"}}
+        send(type="control_request", request_id="q1", request=request)
+        if question == "permit and end":
+            sys.exit("it broke")
+        answer = json.loads(sys.stdin.readline())["response"]
+        piece(json.dumps(answer))
+        send(type="result")
+        continue
+    if question == "withdraw":
+        request = {"subtype": "can_use_tool", "tool_name": "Bash", "input": {}}
+        send(type="control_request", request_id="q2", request=request)
+        send(type="control_cancel_request", request_id="q2")
+        send(type="result")
+        continue
+    if question == "peer":
+        piece("Asked.")
+        send(type="result")
+        send(type="assistant", parent_tool_use_id="9", message={"content": [call]})
+        piece("It says apples.")
+        origin = {"kind": "peer", "name": "worker", "body": "apples"}
+        send(type="result", origin=origin)
+        continue
     if question == "hang":
         time.sleep(60)
-    call = {"type": "tool_use", "id": "1", "name": "Read"}
     send(type="assistant", message={"content": [call]})
     result = {"type": "tool_result", "tool_use_id": "1", "content": "no", "is_error": True}
     send(type="user", message={"content": [result]})
@@ -39,9 +64,8 @@ for line in sys.stdin:
 
 
 @pytest.fixture
-def client(monkeypatch, tmp_path):
-    monkeypatch.setattr(strict, "command", lambda *_: [sys.executable, "-c", FAKE])
-    app = create_app(KEY, workspace=tmp_path)
+def client(tmp_path):
+    app = create_app(KEY, lambda: Chat([sys.executable, "-c", FAKE], tmp_path))
     yield app.test_client()
     app.conversation.close()
 
@@ -115,7 +139,7 @@ def test_no_question(client, question):
 def test_wrong_requests_are_refused(client, change):
     headers = {name: value for name, value in {**GOOD, **change}.items() if value is not None}
     assert client.get("/chat", headers=headers).status_code == 403
-    for path in ("/ask", "/stop", "/new"):
+    for path in ("/ask", "/answer", "/stop", "/new"):
         answer = client.post(path, json={"question": "x"}, headers=headers)
         assert answer.status_code == 403
     assert finished_chat(client)["messages"] == []
@@ -133,3 +157,92 @@ def test_page_needs_no_key_but_the_right_address(client):
         assert KEY not in answer.text
         assert "default-src 'none'" in answer.headers["Content-Security-Policy"]
         assert client.get(path, headers={"Host": "example.com"}).status_code == 403
+
+
+def open_question(client):
+    for _ in range(100):
+        last = client.get("/chat", headers=GOOD).json["messages"][-1]
+        if last["role"] == "question":
+            return last
+        time.sleep(0.05)
+    raise AssertionError("no question")
+
+
+def answer(client, **body):
+    return client.post("/answer", json=body, headers=GOOD).status_code
+
+
+@pytest.mark.parametrize("allow, state", [(True, "Allowed"), (False, "Refused")])
+def test_only_the_user_answers_a_question(client, allow, state):
+    ask(client, "permit")
+    question = open_question(client)
+    assert question["state"] == "open"
+    assert (question["tool"], question["text"]) == ("Bash", "command: ls")
+    for wrong in ("yes", 1, None):
+        assert answer(client, id="q1", allow=wrong) == 400
+    assert answer(client, id="other", allow=True) == 409
+    assert answer(client, id="q1", allow=allow) == 200
+    assert answer(client, id="q1", allow=not allow) == 409  # the first answer counts
+    messages = finished_chat(client)["messages"]
+    assert messages[-2]["state"] == state
+    response = json.loads(messages[-1]["text"])["response"]
+    if allow:
+        assert response == {"behavior": "allow", "updatedInput": {"command": "ls"}}
+    else:
+        assert response["behavior"] == "deny"
+
+
+def test_stop_refuses_the_question(client):
+    ask(client, "permit")
+    open_question(client)
+    client.post("/stop", json={}, headers=GOOD)
+    messages = finished_chat(client)["messages"]
+    assert [m["state"] for m in messages if m["role"] == "question"] == ["Refused"]
+
+
+@pytest.mark.parametrize("how", ["withdraw", "permit and end"])
+def test_a_question_that_is_not_needed_any_more(client, how):
+    ask(client, how)
+    messages = finished_chat(client)["messages"]
+    (question,) = [m for m in messages if m["role"] == "question"]
+    assert question["state"] == "Not needed any more"
+    assert answer(client, id=question["id"], allow=True) == 409
+
+
+def test_a_message_of_another_session(client):
+    ask(client, "peer")
+    for _ in range(100):
+        messages = finished_chat(client)["messages"]
+        if len(messages) == 4:
+            break
+        time.sleep(0.05)
+    assert messages[1:] == [
+        {"role": "helper", "text": "Asked."},
+        {"role": "peer", "text": 'Message from the session "worker":\napples'},
+        {"role": "helper", "text": "It says apples."},
+    ]
+
+
+def test_describe_hides_nothing():
+    text = describe({"command": "ls\necho \u202e\x1b x", "timeout": 5, "more": {"ñ": 1}})
+    assert text == 'command: ls\necho \\u202e\\u001b x\ntimeout: 5\nmore: {"ñ": 1}'
+
+
+def test_a_ticket_works_once(client):
+    headers = {"Host": ADDRESS, "Origin": f"http://{ADDRESS}"}
+
+    def login(ticket, **change):
+        return client.post("/login", json={"ticket": ticket}, headers=headers | change)
+
+    old, ticket = client.application.new_ticket(), client.application.new_ticket()
+    for wrong in (old, "", None, KEY):
+        assert login(wrong).status_code == 403
+    assert login(ticket, Origin="https://example.com").status_code == 403
+    assert login(ticket).json == {"key": KEY}
+    assert login(ticket).status_code == 403
+
+
+def test_the_normal_helper_asks():
+    command = normal.command()
+    assert "--permission-mode=manual" in command and "--permission-prompts=host" in command
+    assert '--settings={"permissions": {"ask": ["SendMessage"]}}' in command

@@ -35,10 +35,12 @@ venv/bin/python -m helper.window ~/some/project
 ```
 
 Claude works in this folder, with its settings, its `CLAUDE.md` and its memory.
-Without a folder it is the current one. Only one window can run at a time.
+Without a folder it is the current one. Only one helper can run at a time.
 
-- **Closing the window** does not end the chat: press Enter in the terminal to open
-  it again. Ctrl+C in the terminal ends the helper.
+- **Closing the window** does not end the helper, and Claude goes on with its work.
+  Start the helper again to get the window back, or press Enter in its terminal.
+- **"Quit"** in the window ends the helper, like Ctrl+C in the terminal. Do this
+  before you start it in another folder.
 - **A new project folder:** start `claude` there once in the terminal first. The
   window does not ask if you trust the folder, and in a test with a new folder its
   `CLAUDE.md` was not loaded.
@@ -127,6 +129,7 @@ Chrome window  <->  local web server (Flask)  <->  Claude Code
 | File | Content |
 | --- | --- |
 | `helper/window.py` | The web server and the conversation |
+| `helper/running.py` | Lets a second start open the window of the first |
 | `helper/chat.py` | Talks to the Claude Code process |
 | `helper/normal.py`, `helper/strict.py` | How the normal and the locked Claude Code are started |
 | `helper/risk.py` | The colour of a permission card |

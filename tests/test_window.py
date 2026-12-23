@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from helper import normal
+from helper import normal, running
 from helper.chat import Chat
 from helper.window import MAX_IMAGE, create_app, describe
 
@@ -188,6 +188,7 @@ def test_wrong_requests_are_refused(client, change):
         "/ask",
         "/answer",
         "/stop",
+        "/quit",
         "/new",
         "/notes/delete",
         "/chats/open",
@@ -293,8 +294,33 @@ def test_a_ticket_works_once(client):
     for wrong in (old, "", None, KEY):
         assert login(wrong).status_code == 403
     assert login(ticket, Origin="https://example.com").status_code == 403
-    assert login(ticket).json == {"key": KEY}
+    assert login(ticket).json == {"key": KEY, "notice": ""}
     assert login(ticket).status_code == 403
+    ticket = client.application.new_ticket("Another folder")
+    assert login(ticket).json["notice"] == "Another folder"
+
+
+def test_quit():
+    ended = []
+    client = create_app(KEY, lambda *_: None, end=lambda: ended.append(1)).test_client()
+    assert client.post("/quit", json={}, headers=GOOD | {"X-Key": "wrong"}).status_code == 403
+    assert ended == []
+    with client.post("/quit", json={}, headers=GOOD) as answer:
+        assert answer.status_code == 200
+    assert ended == [1]
+
+
+def test_a_second_start_finds_the_first(tmp_path):
+    path = tmp_path / "helper.sock"
+    assert running.ask_running("/two", path) is None
+    path.touch()  # left by a helper that has ended
+    assert running.ask_running("/two", path) is None
+    wanted = []
+    running.listen("/one", wanted.append, path)
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert running.ask_running("/two", path) == "/one"
+    assert running.ask_running("/one", path) == "/one"
+    assert wanted == ["/two", "/one"]
 
 
 def test_notes(client, tmp_path):

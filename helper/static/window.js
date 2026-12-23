@@ -17,6 +17,7 @@ const newChat = document.getElementById("new");
 const saveNote = document.getElementById("save-note");
 const openNotes = document.getElementById("open-notes");
 const openChats = document.getElementById("open-chats");
+const quit = document.getElementById("quit");
 
 // The same limits as in helper/window.py
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -31,6 +32,7 @@ let problem = ""; // of the last click, until the next one works
 let busy = false;
 let saved = false; // whether the chats are saved
 let timer = null;
+let ended = false; // after "Quit"
 
 // HTML in an answer stays text (html: false), and images are off: loading one
 // from the web could send data out
@@ -61,7 +63,7 @@ async function call(path, body) {
   try {
     response = await fetch(path, options);
   } catch {
-    throw new Error("The helper does not answer. Start it again in the terminal.");
+    throw new Error("The helper does not answer. Start it again.");
   }
   if (response.status === 403) {
     throw new Error("This window belongs to an earlier start. Close it and use the new one.");
@@ -154,9 +156,11 @@ function show(chat) {
 }
 
 async function refresh() {
+  if (ended) return;
   try {
     show(await call("/chat"));
   } catch (error) {
+    if (ended) return;
     setBusy(false);
     statusLine.textContent = error.message;
   }
@@ -272,6 +276,22 @@ newChat.addEventListener("click", async () => {
   question.focus();
 });
 
+// Ends the helper, not only this window
+quit.addEventListener("click", async () => {
+  if (!mayLeaveChat()) return;
+  try {
+    await call("/quit", {});
+  } catch (error) {
+    problem = statusLine.textContent = error.message;
+    return;
+  }
+  ended = true;
+  clearTimeout(timer);
+  document.querySelectorAll("button, textarea").forEach((element) => (element.disabled = true));
+  statusLine.textContent = "The helper has ended. You can close this window.";
+  window.close(); // the browser may refuse it
+});
+
 saveNote.addEventListener("click", async () => {
   saveNote.disabled = true;
   await act("/ask", { question: "Save the result of this chat as a note." });
@@ -310,7 +330,9 @@ async function start() {
   if (ticket) {
     history.replaceState(null, "", "/");
     try {
-      key = (await call("/login", { ticket })).key;
+      const login = await call("/login", { ticket });
+      key = login.key;
+      problem = login.notice;
       sessionStorage.setItem("key", key);
     } catch (error) {
       problem = error.message;

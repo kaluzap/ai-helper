@@ -5,8 +5,9 @@ or address bar as its window.
     venv/bin/python -m helper.window [folder]
     venv/bin/python -m helper.window --locked
 
-The chat belongs to the server: it goes on when the window is closed. The chats
-of the normal helper are saved, see helper/chats.py.
+The chat belongs to the server: it goes on when the window is closed. A second
+start opens the window again, see helper/running.py; "Quit" ends the server. The
+chats of the normal helper are saved, see helper/chats.py.
 
 Other programs and websites can also send requests to a local server. So it
 listens only on 127.0.0.1, checks the address and the origin of each request,
@@ -19,6 +20,7 @@ import json
 import logging
 import secrets
 import shutil
+import signal
 import subprocess
 import threading
 import uuid
@@ -28,7 +30,7 @@ from pathlib import Path
 from flask import Flask, abort, request
 from werkzeug.serving import make_server
 
-from helper import normal, notes, risk, strict
+from helper import normal, notes, risk, running, strict
 from helper.chat import (
     WORKSPACE,
     Chat,
@@ -276,9 +278,11 @@ def create_app(
     port: int = PORT,
     notes_folder: Path | None = None,
     saved: SavedChats | None = None,
+    end: Callable[[], None] = lambda: None,
 ) -> Flask:
     """`folder` is where Claude works. Without `notes_folder` there are no notes,
-    without `saved` no saved chats. Give the window a ticket of app.new_ticket()."""
+    without `saved` no saved chats. `end` ends the helper, for "Quit". Give the
+    window a ticket of app.new_ticket()."""
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST
     address = f"{HOST}:{port}"
@@ -288,14 +292,15 @@ def create_app(
         return risk.rate(tool, tool_input, Path(folder), notes_folder)
 
     app.conversation = Conversation(start_chat, rate, saved)
-    tickets: set[str] = set()
+    tickets: dict[str, str] = {}  # with the notice for the window
 
-    def new_ticket() -> str:
+    def new_ticket(notice: str = "") -> str:
         """Opens one window: it is changed for the key, once. The key itself
-        would stay readable in the command line of the browser."""
+        would stay readable in the command line of the browser. The window
+        shows the `notice`."""
         tickets.clear()
         ticket = secrets.token_urlsafe(32)
-        tickets.add(ticket)
+        tickets[ticket] = notice
         return ticket
 
     app.new_ticket = new_ticket
@@ -335,8 +340,8 @@ def create_app(
         with lock:
             if not isinstance(ticket, str) or ticket not in tickets:
                 abort(403)
-            tickets.clear()
-        return {"key": key}
+            notice = tickets.pop(ticket)
+        return {"key": key, "notice": notice}
 
     @app.get("/chat")
     def chat():
@@ -383,6 +388,12 @@ def create_app(
         with lock:
             app.conversation.stop()
         return {}
+
+    @app.post("/quit")
+    def quit_helper():
+        response = app.make_response({})
+        response.call_on_close(end)  # first the window gets its answer
+        return response
 
     @app.post("/new")
     def new():
@@ -501,19 +512,38 @@ def main() -> None:
     logging.getLogger("werkzeug").setLevel(logging.ERROR)  # no line per request
     key = secrets.token_urlsafe(32)
     shown_folder = f"{folder} (locked)" if args.locked else str(folder)
-    app = create_app(key, start_chat, shown_folder, PORT, notes_folder, saved)
+    if other := running.ask_running(shown_folder):
+        print(f"The helper is already running in {other}. Its window opens again.")
+        return
+
+    # Also when the program that started the helper ignores Ctrl+C
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+
+    def end() -> None:
+        """The same as Ctrl+C in the terminal."""
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+
+    app = create_app(key, start_chat, shown_folder, PORT, notes_folder, saved, end)
     try:
         server = make_server(HOST, PORT, app, threaded=True)
     except SystemExit:  # the port is in use, werkzeug has said so
-        print("Is the helper already open? Then press Enter in its terminal to see the window.")
+        print("Is it a helper that does not answer? This ends it: pkill -INT -f helper.window")
         raise
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
 
     # Browsers do not send the part after '#' to any server; the page reads it
-    def open_new_window():
-        open_window(f"http://{HOST}:{PORT}/#{app.new_ticket()}")
+    def open_new_window(notice: str = ""):
+        open_window(f"http://{HOST}:{PORT}/#{app.new_ticket(notice)}")
 
+    def open_again(wanted: str) -> None:
+        other = f"The helper still works in {shown_folder}. For {wanted}, quit it first."
+        open_new_window("" if wanted == shown_folder else other)
+
+    try:
+        running.listen(shown_folder, open_again)
+    except OSError as error:
+        print(f"A second start will not find this helper: {error}")
     open_new_window()
     print(f"Claude works in {shown_folder}.")
     print("The helper is open. Enter: open the window again. Ctrl+C: end.")

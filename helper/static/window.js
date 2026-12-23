@@ -4,6 +4,8 @@
 // for a reload of this window only
 let key = sessionStorage.getItem("key") ?? "";
 const folder = document.getElementById("folder");
+const chatName = document.getElementById("chat-name");
+const newName = document.getElementById("new-name");
 const list = document.getElementById("messages");
 const statusLine = document.getElementById("status");
 const form = document.getElementById("form");
@@ -113,7 +115,10 @@ function show(chat) {
     else element.textContent = message.text;
   });
   setBusy(chat.busy);
-  folder.textContent = chat.folder;
+  chatName.textContent = chat.title;
+  document.title = `${chat.title} – AI helper`;
+  folder.textContent = chat.folder.split("/").pop() || chat.folder;
+  folder.title = chat.folder;
   openNotes.hidden = saveNote.hidden = !chat.notes; // the locked helper has none
   saved = chat.saved;
   openChats.hidden = !saved;
@@ -188,6 +193,32 @@ saveNote.addEventListener("click", async () => {
   saveNote.disabled = true;
   await act("/ask", { question: "Save the result of this chat as a note." });
   list.scrollTop = list.scrollHeight;
+});
+
+// The name of the chat: Enter or a click elsewhere saves it, Escape does not
+function editName(edit) {
+  chatName.hidden = edit;
+  newName.hidden = !edit;
+}
+
+chatName.addEventListener("click", () => {
+  newName.value = chatName.textContent;
+  editName(true);
+  newName.select();
+});
+
+async function saveName() {
+  if (newName.hidden) return; // Enter and Escape hide it, which also ends the focus
+  editName(false);
+  if (newName.value !== chatName.textContent) await act("/rename", { name: newName.value });
+}
+
+newName.addEventListener("blur", saveName);
+newName.addEventListener("keydown", (event) => {
+  if (event.isComposing || !["Enter", "Escape"].includes(event.key)) return;
+  if (event.key === "Enter") saveName();
+  else editName(false);
+  question.focus();
 });
 
 // The address holds a ticket that works once; it is changed for the key

@@ -150,6 +150,7 @@ def test_wrong_requests_are_refused(client, change):
         "/notes/delete",
         "/chats/open",
         "/chats/delete",
+        "/rename",
     ):
         answer = client.post(path, json={"question": "x"}, headers=headers)
         assert answer.status_code == 403

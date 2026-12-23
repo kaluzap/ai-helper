@@ -32,8 +32,14 @@ header {
 
 nav { display: flex; flex-shrink: 0; gap: 8px; }
 
-h1 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
-#folder { color: var(--quiet); font-weight: normal; }
+h1 { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; margin: 0;
+  font-size: 15px; }
+#chat-name { overflow: hidden; padding: 4px 8px; border-color: transparent; font-weight: bold;
+  text-overflow: ellipsis; white-space: nowrap; }
+#chat-name:hover { border-color: var(--line); }
+#new-name { flex: 1; min-width: 0; margin-right: 8px; padding: 4px 8px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--back); color: inherit; font: inherit; }
+#folder { flex-shrink: 0; margin-right: 12px; color: var(--quiet); font-weight: normal; }
 
 main { flex: 1; overflow-y: auto; padding: 16px; }
 
@@ -102,7 +108,8 @@ dialog header, #notes-status { grid-column: 1 / -1; }
 #chat-list { flex: 1; padding: 8px 16px; overflow-y: auto; }
 #chat-list h2 { margin: 12px 0 4px; color: var(--quiet); font-size: 13px; }
 #chat-list div { display: flex; gap: 8px; margin-bottom: 4px; }
-#chat-list div button:first-child { flex: 1; border-color: transparent; text-align: left;
+#chat-list time + button { flex: 1; border-color: transparent; text-align: left;
   overflow-wrap: anywhere; }
+#chat-list time { align-self: center; color: var(--quiet); font-size: 13px; }
 #chat-list div button[aria-current] { background: var(--you); }
 #chats-status { margin: 0; padding: 4px 16px; color: var(--error); font-size: 13px; }

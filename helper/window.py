@@ -29,7 +29,7 @@ from werkzeug.serving import make_server
 
 from helper import normal, notes, strict
 from helper.chat import WORKSPACE, Chat, ChatEnded, new_text, tools_failed, tools_used
-from helper.chats import SavedChats
+from helper.chats import SavedChats, one_line, title
 
 HOST = "127.0.0.1"
 PORT = 8737
@@ -64,7 +64,8 @@ class Conversation:
     ):
         """`old_id` opens a saved chat. Without `saved` nothing is saved."""
         self.id = old_id or str(uuid.uuid4())
-        self.messages: list[dict] = (saved.messages(old_id) or []) if old_id else []
+        self.messages: list[dict]
+        self.messages, self.name = saved.load(old_id) if old_id else ([], "")
         self._old = old_id is not None
         self._saved = saved
         self._closing = False
@@ -113,6 +114,12 @@ class Conversation:
             pass  # the thread shows it
         return True
 
+    def rename(self, name: str) -> None:
+        """'' goes back to the first question as the name."""
+        self.name = one_line(name)
+        if self._saved is not None:
+            self._saved.rename(self.id, self.name)
+
     def stop(self) -> None:
         """Stops the answer and refuses the open questions; the chat goes on."""
         if not self.busy and not self._open:
@@ -142,7 +149,7 @@ class Conversation:
         if self._saved is None:
             return
         try:
-            self._saved.save(self.id, self.messages)
+            self._saved.save(self.id, self.messages, self.name)
         except OSError as error:
             self._add("error", f"The chat was not saved: {error}")
 
@@ -299,6 +306,7 @@ def create_app(
             "messages": conversation.messages,
             "notes": notes_folder is not None,
             "saved": saved is not None,
+            "title": title(conversation.messages, conversation.name),
         }
 
     @app.post("/ask")
@@ -347,6 +355,16 @@ def create_app(
         if saved is None or id_ not in [chat["id"] for chat in saved.all()]:
             abort(404)
         return id_
+
+    @app.post("/rename")
+    def rename():
+        body = request.get_json()
+        name = body.get("name") if isinstance(body, dict) else None
+        if not isinstance(name, str):
+            abort(400)
+        with lock:
+            app.conversation.rename(name)
+        return {}
 
     @app.get("/chats")
     def chats():

@@ -35,7 +35,10 @@ async function loadChats() {
     const row = document.createElement("div");
     const title = chatButton(chat.title, () => openChat(chat));
     if (chat.id === shownId) title.setAttribute("aria-current", "true");
-    row.append(title, chatButton("Delete", () => deleteChat(chat)));
+    // Two chats can have the same name
+    const time = document.createElement("time");
+    time.textContent = chat.used.slice(11, 16);
+    row.append(time, title, chatButton("Delete", () => deleteChat(chat)));
     chatList.append(row);
   }
   if (!chats.length) chatList.textContent = "No chats yet.";

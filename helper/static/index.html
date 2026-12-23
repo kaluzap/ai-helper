@@ -12,7 +12,11 @@
 </head>
 <body>
   <header>
-    <h1>AI helper <span id="folder"></span></h1>
+    <h1>
+      <button id="chat-name" type="button" title="Change the name"></button>
+      <input id="new-name" maxlength="80" aria-label="Name of the chat" hidden>
+      <span id="folder"></span>
+    </h1>
     <nav>
       <button id="save-note" type="button" hidden>Save as note</button>
       <button id="open-notes" type="button" hidden>Notes</button>

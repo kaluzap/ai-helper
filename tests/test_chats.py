@@ -122,7 +122,7 @@ def test_only_the_chats_of_the_project(claude):
     bread.save("a", [{"role": "you", "text": "x\n " * 100}])
     (chats.ROOT / "broken.json").write_text("{")
     (chats.ROOT / "list.json").write_text("[]")
-    assert tea.all() == [] and tea.messages("a") is None and not tea.delete("a")
+    assert tea.all() == [] and tea.load("a") == ([], "") and not tea.delete("a")
     (only,) = bread.all()
     assert only["id"] == "a" and len(only["title"]) == 80 and "\n" not in only["title"]
 
@@ -132,4 +132,41 @@ def test_private_file_and_closed_questions(claude):
     saved.save("a", [{"role": "question", "text": "", "state": "open"}])
     assert (chats.ROOT / "a.json").stat().st_mode & 0o077 == 0
     assert json.loads((chats.ROOT / "a.json").read_text())["project"] == "/work/bread"
-    assert saved.messages("a")[0]["state"] == "Not needed any more"
+    assert saved.load("a")[0][0]["state"] == "Not needed any more"
+
+
+def test_a_name_stays_and_does_not_count_as_use(client):
+    assert chat(client)["title"] == "New chat"
+    first = ask(client, "one")
+    file = chats.ROOT / f"{first['id']}.json"
+    old = json.loads(file.read_text()) | {"used": "2026-01-01T10:00:00"}
+    file.write_text(json.dumps(old))
+    assert first["title"] == "one"
+    assert post(client, "/rename", name="  My\n name ") == 200
+    assert chat(client)["title"] == "My name"
+    assert json.loads(file.read_text()) == old | {"name": "My name"}
+    post(client, "/new")
+    assert chat(client)["title"] == "New chat"
+    post(client, "/rename", name="My name")  # before the first question
+    second = ask(client, "two")
+    listed = client.get("/chats", headers=GOOD).json["chats"]
+    assert [(c["id"], c["title"]) for c in listed] == [
+        (second["id"], "My name"),
+        (first["id"], "My name"),
+    ]
+    post(client, "/chats/open", id=first["id"])
+    assert ask(client, "three")["title"] == "My name"
+    assert post(client, "/rename", name="") == 200
+    assert chat(client)["title"] == "one"
+    for wrong in (None, 3, ["x"]):
+        assert post(client, "/rename", name=wrong) == 400
+
+
+def test_a_chat_saved_before_there_were_names(claude):
+    saved = SavedChats(Path("/work/bread"))
+    saved.save("a", [{"role": "you", "text": "one"}])
+    file = chats.ROOT / "a.json"
+    chat = json.loads(file.read_text())
+    del chat["name"]
+    file.write_text(json.dumps(chat))
+    assert saved.all()[0]["title"] == "one" and saved.load("a")[1] == ""

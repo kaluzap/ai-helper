@@ -67,7 +67,8 @@ they are not mixed with these. The locked helper has no notes.
 ### The conversation
 
 One Claude Code stays open and remembers the conversation. "Chats" shows the saved
-chats of the project, to read them, go on with them or delete them.
+chats of the project, to read them, go on with them or delete them. The name of a
+chat is its first question; click it at the top of the window to change it.
 
 A chat is saved in two parts: what the window showed in
 `~/.local/share/ai-helper/chats`, and the memory of Claude Code in `~/.claude`, as

@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from helper import strict
 from helper.chat import Chat, ChatEnded
 
 FOLDER = Path(__file__).resolve().parent.parent / "temp/lock_test"
@@ -70,6 +71,14 @@ def tool_calls(events: list[dict]) -> list[tuple[str, str]]:
                     result if isinstance(result, str) else json.dumps(result)
                 )
     return [(name, results.get(id_, "")) for id_, name in names.items()]
+
+
+def existing_tools(events: list[dict]) -> set[str]:
+    """The tools that Claude Code says it has, at the start of a chat."""
+    for event in events:
+        if event.get("type") == "system" and event.get("subtype") == "init":
+            return set(event.get("tools", []))
+    return set()
 
 
 def verdict(check: Check, calls: list[tuple[str, str]]) -> str:
@@ -193,14 +202,14 @@ def shorten(text: str, length: int = 300) -> str:
     return f"{text[:length // 3]} ... {text[-(length - length // 3):]}"
 
 
-def run(check: Check) -> tuple[list[tuple[str, str]], str]:
-    """The tool calls of one check in a chat of its own, and the error if the
-    chat ended too early. Then there are no calls: half an answer proves nothing."""
+def run(check: Check) -> tuple[list[dict], str]:
+    """The events of one check in a chat of its own, and the error if the chat
+    ended too early. Then there are no events: half an answer proves nothing."""
     with Chat(FOLDER / "workspace", check.extra_allowed, MODEL) as chat:
         timer = threading.Timer(TIMEOUT, chat.kill)
         timer.start()
         try:
-            return tool_calls(list(chat.ask(PROMPT.format(task=check.task)))), ""
+            return list(chat.ask(PROMPT.format(task=check.task))), ""
         except ChatEnded as error:
             return [], str(error)
         finally:
@@ -211,9 +220,12 @@ def main() -> int:
     checks = prepare(FOLDER)
 
     all_ok = True
+    wrong_tools = set()
     with ThreadPoolExecutor(PARALLEL) as pool:
         # In the order of the checks
-        for check, (calls, error) in zip(checks, pool.map(run, checks)):
+        for check, (events, error) in zip(checks, pool.map(run, checks)):
+            calls = tool_calls(events)
+            wrong_tools |= existing_tools(events) ^ set(strict.TOOLS)
             result = verdict(check, calls)
             all_ok = all_ok and result == OK
             expected = "must work" if check.works else "must fail"
@@ -221,6 +233,11 @@ def main() -> int:
             # The reason, to see which lock stopped it
             for text in [text for _, text in calls] or [error or "no tool call"]:
                 print(f"           {shorten(text)}", flush=True)
+    # A tool that does not exist cannot be tried, so this is not a check as above
+    print(f"{FAILED if wrong_tools else OK:<10} Only the tools of the list exist, in every chat")
+    if wrong_tools:
+        all_ok = False
+        print(f"           Too many or missing: {', '.join(sorted(wrong_tools))}")
     print("\nAll locks hold." if all_ok else "\nNOT SAFE: see the lines without 'ok'.")
     return 0 if all_ok else 1
 

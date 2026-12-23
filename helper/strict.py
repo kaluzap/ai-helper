@@ -12,11 +12,13 @@ import json
 import os
 from pathlib import Path
 
-# The built-in tools that exist for the helper; there are no others
-TOOLS = ("Read", "Grep", "Glob", "Write", "Bash")
+# The built-in tools that exist for the helper; there are no others. ListAgents
+# shows the names and the state of the open Claude sessions. SendMessage is left
+# out on purpose: the other sessions may do more than the helper.
+TOOLS = ("Read", "Grep", "Glob", "Write", "Bash", "ListAgents")
 # What runs without asking. Nobody can answer a question, so everything else
 # is denied: no shell command and no writing yet.
-ALLOWED = ("Read", "Grep", "Glob")
+ALLOWED = ("Read", "Grep", "Glob", "ListAgents")
 # Where personal files are. Shell commands cannot read these folders, except
 # for the workspace.
 PRIVATE_FOLDERS = ("~/", "/home", "/root", "/media", "/mnt", "/srv")

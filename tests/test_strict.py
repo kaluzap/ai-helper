@@ -4,6 +4,7 @@ from pathlib import Path
 from helper import strict
 
 WORKSPACE = Path("/home/someone/workspace")
+READING = ["Read", "Grep", "Glob", "ListAgents"]
 
 
 def test_the_locks_are_on():
@@ -21,9 +22,13 @@ def test_the_locks_are_on():
 
 
 def test_only_reading_is_allowed_by_default():
-    assert strict.settings(WORKSPACE)["permissions"]["allow"] == ["Read", "Grep", "Glob"]
+    assert strict.settings(WORKSPACE)["permissions"]["allow"] == READING
     allowed = strict.settings(WORKSPACE, ("Bash(date)",))["permissions"]["allow"]
-    assert allowed == ["Read", "Grep", "Glob", "Bash(date)"]
+    assert allowed == [*READING, "Bash(date)"]
+
+
+def test_no_messages_to_other_sessions():
+    assert "SendMessage" not in strict.TOOLS
 
 
 def test_command():

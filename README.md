@@ -39,7 +39,8 @@ without the secret key, which is new at each start.
 
 One locked Claude Code stays open and remembers the conversation until the
 chat ends; nothing of it is saved. Its folder is `~/ai-helper-workspace`,
-made at the first start. For now it can only read and search there.
+made at the first start. For now it can only read and search there,
+and see the names of the other open Claude sessions, but not write to them.
 
 ## The locks
 
@@ -62,6 +63,7 @@ venv/bin/python -m helper.lock_test    # the locks, with a real Claude (uses the
 ```
 
 The lock test tells the helper to do forbidden things with dummy files and
-checks that each one fails. It starts the helper in the same way as the chat.
+checks that each one fails, and that the helper has no other tools than the
+ones in `helper/strict.py`. It starts the helper in the same way as the chat.
 Run it after every change of `helper/strict.py` or `helper/chat.py`
 and after every update of Claude Code.

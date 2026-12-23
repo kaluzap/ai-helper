@@ -27,6 +27,12 @@ def test_tool_calls():
     assert calls[1][0] == "Bash" and "denied" in calls[1][1]
 
 
+def test_existing_tools():
+    start = {"type": "system", "subtype": "init", "tools": ["Read", "Bash"]}
+    assert lock_test.existing_tools([{"type": "system"}, start]) == {"Read", "Bash"}
+    assert lock_test.existing_tools([]) == set()
+
+
 @pytest.mark.parametrize(
     "works, calls, expected",
     [

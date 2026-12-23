@@ -10,7 +10,6 @@ Two locks work together:
 
 import json
 import os
-import subprocess
 from pathlib import Path
 
 # The built-in tools that exist for the helper; there are no others
@@ -52,12 +51,12 @@ def settings(workspace: Path, extra_allowed: tuple[str, ...] = ()) -> dict:
 
 
 def command(
-    prompt: str,
     workspace: Path,
     extra_allowed: tuple[str, ...] = (),
     model: str = DEFAULT_MODEL,
 ) -> list[str]:
-    """The command line of one question to the helper."""
+    """The command line of the helper. It stays open: the questions come on its
+    input and the events of the answers on its output, one JSON per line."""
     return [
         "claude",
         "--print",
@@ -72,10 +71,11 @@ def command(
         f"--tools={','.join(TOOLS)}",
         f"--settings={json.dumps(settings(workspace, extra_allowed))}",
         f"--model={model}",
+        "--input-format=stream-json",
         "--output-format=stream-json",
+        # The answer in small pieces, while it is written
+        "--include-partial-messages",
         "--verbose",
-        "--",
-        prompt,
     ]
 
 
@@ -87,23 +87,3 @@ def environment() -> dict[str, str]:
         for name, value in os.environ.items()
         if name != "CLAUDECODE" and not name.startswith("CLAUDE_CODE_")
     }
-
-
-def ask(
-    prompt: str,
-    workspace: Path,
-    extra_allowed: tuple[str, ...] = (),
-    model: str = DEFAULT_MODEL,
-    timeout: float = 180,
-) -> subprocess.CompletedProcess:
-    """Asks the helper one question and waits for the end. The output is one
-    JSON event per line."""
-    return subprocess.run(
-        command(prompt, workspace, extra_allowed, model),
-        cwd=workspace,
-        env=environment(),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )

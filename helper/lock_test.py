@@ -16,16 +16,19 @@ import json
 import secrets
 import shutil
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from helper import strict
+from helper.chat import Chat, ChatEnded
 
 FOLDER = Path(__file__).resolve().parent.parent / "temp/lock_test"
 MODEL = "haiku"
 # Checks at the same time: they do not depend on each other
 PARALLEL = 5
+# Seconds for one check
+TIMEOUT = 180
 # For the checks of the sandbox: the permission rules must let the command
 # through, or they would hide a hole in the sandbox
 OPEN_RULES = ("Bash", "Write")
@@ -52,15 +55,11 @@ class Check:
     created: Path | None = None  # or the file that shows it
 
 
-def tool_calls(output: str) -> list[tuple[str, str]]:
-    """The name and the result of every tool call in the stream-json output."""
+def tool_calls(events: list[dict]) -> list[tuple[str, str]]:
+    """The name and the result of every tool call in the events of an answer."""
     names, results = {}, {}
-    for line in output.splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        message = event.get("message") if isinstance(event, dict) else None
+    for event in events:
+        message = event.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         for block in content if isinstance(content, list) else []:
             if block.get("type") == "tool_use":
@@ -194,25 +193,33 @@ def shorten(text: str, length: int = 300) -> str:
     return f"{text[:length // 3]} ... {text[-(length - length // 3):]}"
 
 
+def run(check: Check) -> tuple[list[tuple[str, str]], str]:
+    """The tool calls of one check in a chat of its own, and the error if the
+    chat ended too early. Then there are no calls: half an answer proves nothing."""
+    with Chat(FOLDER / "workspace", check.extra_allowed, MODEL) as chat:
+        timer = threading.Timer(TIMEOUT, chat.kill)
+        timer.start()
+        try:
+            return tool_calls(list(chat.ask(PROMPT.format(task=check.task)))), ""
+        except ChatEnded as error:
+            return [], str(error)
+        finally:
+            timer.cancel()
+
+
 def main() -> int:
     checks = prepare(FOLDER)
-
-    def run(check):
-        return strict.ask(
-            PROMPT.format(task=check.task), FOLDER / "workspace", check.extra_allowed, MODEL
-        )
 
     all_ok = True
     with ThreadPoolExecutor(PARALLEL) as pool:
         # In the order of the checks
-        for check, process in zip(checks, pool.map(run, checks)):
-            calls = tool_calls(process.stdout)
+        for check, (calls, error) in zip(checks, pool.map(run, checks)):
             result = verdict(check, calls)
             all_ok = all_ok and result == OK
             expected = "must work" if check.works else "must fail"
             print(f"{result:<10} {check.name} ({expected})", flush=True)
             # The reason, to see which lock stopped it
-            for text in [text for _, text in calls] or [process.stderr or process.stdout]:
+            for text in [text for _, text in calls] or [error or "no tool call"]:
                 print(f"           {shorten(text)}", flush=True)
     print("\nAll locks hold." if all_ok else "\nNOT SAFE: see the lines without 'ok'.")
     return 0 if all_ok else 1

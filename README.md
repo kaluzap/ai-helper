@@ -4,8 +4,8 @@ A chat window that is always open, with Claude Code behind it: the model
 decides, Python and the Linux tools of this computer do the work. The helper
 is locked into its own folder and has no access to the rest of the computer.
 
-**Status:** only the base, the strict settings and their test. There is no
-window yet.
+**Status:** the strict settings, their test and a simple chat in the terminal.
+There is no window yet.
 
 ## Requirements
 
@@ -23,6 +23,16 @@ python3 -m venv venv
 venv/bin/pip install -e ".[dev]"
 venv/bin/pre-commit install
 ```
+
+## Chat in the terminal
+
+```bash
+venv/bin/python -m helper.chat
+```
+
+One locked Claude Code stays open and remembers the conversation until the
+chat ends; nothing of it is saved. Its folder is `~/ai-helper-workspace`,
+made at the first start. For now it can only read and search there.
 
 ## The locks
 
@@ -45,5 +55,6 @@ venv/bin/python -m helper.lock_test    # the locks, with a real Claude (uses the
 ```
 
 The lock test tells the helper to do forbidden things with dummy files and
-checks that each one fails. Run it after every change of `helper/strict.py`
+checks that each one fails. It starts the helper in the same way as the chat.
+Run it after every change of `helper/strict.py` or `helper/chat.py`
 and after every update of Claude Code.

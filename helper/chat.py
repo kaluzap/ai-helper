@@ -1,0 +1,154 @@
+"""
+One conversation with the strict helper: a locked Claude Code that stays open,
+so it remembers the earlier questions. Nothing of the chat is saved.
+
+    venv/bin/python -m helper.chat
+
+is a simple chat in the terminal, to try it without a window.
+"""
+
+import json
+import os
+import signal
+import subprocess
+import tempfile
+from collections.abc import Iterator
+from pathlib import Path
+
+from helper import strict
+
+# The own folder of the helper, outside of this repository
+WORKSPACE = Path.home() / "ai-helper-workspace"
+
+
+class ChatEnded(Exception):
+    """Claude Code ended before the answer was complete."""
+
+
+class Chat:
+    """Use it with `with`, or call close() at the end."""
+
+    def __init__(
+        self,
+        workspace: Path,
+        extra_allowed: tuple[str, ...] = (),
+        model: str = strict.DEFAULT_MODEL,
+    ):
+        # A file and not a pipe: nobody reads it in between, a pipe could get full
+        self._errors = tempfile.TemporaryFile("w+")
+        self._process = subprocess.Popen(
+            strict.command(workspace, extra_allowed, model),
+            cwd=workspace,
+            env=strict.environment(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=self._errors,
+            text=True,
+            encoding="utf-8",
+            # A group of its own, so that close() also ends what Claude started
+            start_new_session=True,
+        )
+
+    def ask(self, question: str) -> Iterator[dict]:
+        """Sends a question and gives the events of the answer as they come;
+        the last one has the type 'result'. Read them all before the next
+        question. Raises ChatEnded if Claude Code ends before that."""
+        message = {"type": "user", "message": {"role": "user", "content": question}}
+        try:
+            self._process.stdin.write(json.dumps(message) + "\n")
+            self._process.stdin.flush()
+        except (OSError, ValueError):  # it has ended, or close() was called
+            raise ChatEnded(self._error_text()) from None
+        for line in self._process.stdout:
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict):
+                continue
+            yield event
+            if event.get("type") == "result":
+                return
+        raise ChatEnded(self._error_text())
+
+    def kill(self) -> None:
+        """Ends Claude Code and all it started, at once. May be called from
+        another thread while ask() waits: ask() then raises ChatEnded."""
+        try:
+            os.killpg(self._process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    def close(self) -> None:
+        try:
+            self._process.stdin.close()  # Claude Code ends when the input ends
+        except OSError:
+            pass
+        try:
+            self._process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        self.kill()
+        self._process.wait()
+        self._process.stdout.close()
+        self._errors.close()
+
+    def __enter__(self) -> "Chat":
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.close()
+
+    def _error_text(self) -> str:
+        if self._errors.closed:
+            return "The chat is closed."
+        self._errors.seek(0)
+        return self._errors.read().strip() or "Claude Code ended without a message."
+
+
+def new_text(event: dict) -> str:
+    """The piece of the answer in this event, '' if it has none."""
+    if event.get("type") != "stream_event":
+        return ""
+    delta = event.get("event", {}).get("delta", {})
+    return delta.get("text", "") if delta.get("type") == "text_delta" else ""
+
+
+def tools_used(event: dict) -> list[str]:
+    """The names of the tools that Claude calls in this event."""
+    if event.get("type") != "assistant":
+        return []
+    content = event.get("message", {}).get("content", [])
+    return [block["name"] for block in content if block.get("type") == "tool_use"]
+
+
+def main() -> None:
+    WORKSPACE.mkdir(exist_ok=True)
+    print(f"Folder of the helper: {WORKSPACE}. End with Ctrl+D.")
+    with Chat(WORKSPACE) as chat:
+        while True:
+            try:
+                question = input("\n> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return
+            if not question:
+                continue
+            try:
+                for event in chat.ask(question):
+                    print(new_text(event), end="", flush=True)
+                    for name in tools_used(event):
+                        print(f"\n[{name}]", flush=True)
+                    if event.get("type") == "result" and event.get("is_error"):
+                        print(f"\nError: {event.get('result') or event.get('subtype')}")
+            except KeyboardInterrupt:
+                print()
+                return
+            except ChatEnded as error:
+                print(f"\nThe helper has ended: {error}")
+                return
+            print()
+
+
+if __name__ == "__main__":
+    main()

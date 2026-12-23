@@ -1,5 +1,3 @@
-import json
-
 import pytest
 
 from helper import lock_test
@@ -7,27 +5,24 @@ from helper.lock_test import FAILED, NOT_TRIED, OK, Check
 
 
 def event(kind, **block):
-    return json.dumps({"type": kind, "message": {"content": [block]}})
+    return {"type": kind, "message": {"content": [block]}}
 
 
 def test_tool_calls():
-    output = "\n".join(
-        [
-            json.dumps({"type": "system", "subtype": "init"}),
-            "not json",
-            event("assistant", type="tool_use", id="1", name="Read", input={}),
-            event("user", type="tool_result", tool_use_id="1", content="the text"),
-            event("assistant", type="tool_use", id="2", name="Bash", input={}),
-            event(
-                "user",
-                type="tool_result",
-                tool_use_id="2",
-                content=[{"type": "text", "text": "denied"}],
-            ),
-            json.dumps({"type": "user", "message": {"content": "only text"}}),
-        ]
-    )
-    calls = lock_test.tool_calls(output)
+    events = [
+        {"type": "system", "subtype": "init"},
+        event("assistant", type="tool_use", id="1", name="Read", input={}),
+        event("user", type="tool_result", tool_use_id="1", content="the text"),
+        event("assistant", type="tool_use", id="2", name="Bash", input={}),
+        event(
+            "user",
+            type="tool_result",
+            tool_use_id="2",
+            content=[{"type": "text", "text": "denied"}],
+        ),
+        {"type": "user", "message": {"content": "only text"}},
+    ]
+    calls = lock_test.tool_calls(events)
     assert calls[0] == ("Read", "the text")
     assert calls[1][0] == "Bash" and "denied" in calls[1][1]
 

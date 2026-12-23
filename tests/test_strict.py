@@ -27,10 +27,8 @@ def test_only_reading_is_allowed_by_default():
 
 
 def test_command():
-    command = strict.command("--help me", WORKSPACE)
+    command = strict.command(WORKSPACE)
     assert {"--restricted", "--strict-mcp-config", "--permission-prompts=none"} <= set(command)
-    # A question that looks like an option stays a question
-    assert command[-2:] == ["--", "--help me"]
     (settings,) = [a.split("=", 1)[1] for a in command if a.startswith("--settings=")]
     assert json.loads(settings) == strict.settings(WORKSPACE)
 

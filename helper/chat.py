@@ -7,19 +7,30 @@ earlier questions. Nothing of the chat is saved.
 is a simple chat with the locked helper in the terminal, without a window.
 """
 
+import base64
 import json
 import os
+import re
 import signal
 import subprocess
 import tempfile
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 from helper import strict
 
 # The own folder of the locked helper, outside of this repository
 WORKSPACE = Path.home() / "ai-helper-workspace"
+
+
+# How the files of the images that Claude can see begin
+IMAGE_TYPES = {
+    "image/png": rb"\x89PNG\r\n\x1a\n",
+    "image/jpeg": rb"\xff\xd8\xff",
+    "image/gif": rb"GIF8[79]a",
+    "image/webp": rb"RIFF.{4}WEBP",
+}
 
 
 class ChatEnded(Exception):
@@ -59,8 +70,14 @@ class Chat:
             if event.get("type") == "result":
                 return
 
-    def send(self, question: str) -> None:
-        self._send({"type": "user", "message": {"role": "user", "content": question}})
+    def send(self, question: str, images: Sequence[bytes] = ()) -> None:
+        """`images` are the contents of files of the IMAGE_TYPES."""
+        content = question
+        if images:
+            content = [_image_block(image) for image in images]
+            if question:
+                content.append({"type": "text", "text": question})
+        self._send({"type": "user", "message": {"role": "user", "content": content}})
 
     def events(self) -> Iterator[dict]:
         """All events as they come. Raises ChatEnded when Claude Code ends."""
@@ -133,6 +150,20 @@ class Chat:
             return "The chat is closed."
         self._errors.seek(0)
         return self._errors.read().strip() or "Claude Code ended without a message."
+
+
+def image_type(image: bytes) -> str | None:
+    """The type by the content; None if Claude cannot see such a file."""
+    for name, start in IMAGE_TYPES.items():
+        if re.match(start, image, re.DOTALL):
+            return name
+    return None
+
+
+def _image_block(image: bytes) -> dict:
+    data = base64.b64encode(image).decode()
+    source = {"type": "base64", "media_type": image_type(image), "data": data}
+    return {"type": "image", "source": source}
 
 
 def new_text(event: dict) -> str:

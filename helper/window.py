@@ -14,6 +14,7 @@ and gives and takes chat data only with a secret key, new at each start.
 """
 
 import argparse
+import base64
 import json
 import logging
 import secrets
@@ -21,14 +22,22 @@ import shutil
 import subprocess
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from flask import Flask, abort, request
 from werkzeug.serving import make_server
 
 from helper import normal, notes, risk, strict
-from helper.chat import WORKSPACE, Chat, ChatEnded, new_text, tools_failed, tools_used
+from helper.chat import (
+    WORKSPACE,
+    Chat,
+    ChatEnded,
+    image_type,
+    new_text,
+    tools_failed,
+    tools_used,
+)
 from helper.chats import SavedChats, one_line, title
 
 HOST = "127.0.0.1"
@@ -38,9 +47,16 @@ StartChat = Callable[[str, bool], Chat]
 # The level and the reason for a tool and its input, see helper/risk.py
 Rate = Callable[[str, dict], dict]
 BROWSERS = ("google-chrome", "chromium")  # the first one found is used
-# The page may load only its own files, and no other page may show it
+MAX_REQUEST = 1_000_000
+# For a question with images, see also helper/static/window.js
+MAX_QUESTION = 10_000_000
+MAX_IMAGES = 5
+MAX_IMAGE = 3_750_000  # bytes of the file
+# The page may load only its own files, and no other page may show it. blob: is
+# an image that the user has pasted, never one from the web
 PAGE_RULES = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+    "img-src blob:; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
@@ -86,9 +102,11 @@ class Conversation:
         self._open: dict[str, tuple[dict, dict]] = {}
         self._turn_start: int | None = None  # the first message of this answer
 
-    def ask(self, question: str) -> None:
-        """Sends a question; `busy` is True until the answer is complete."""
-        self._add("you", question)
+    def ask(self, question: str, images: Sequence[bytes] = ()) -> None:
+        """Sends a question; `busy` is True until the answer is complete. The
+        messages only count the images: the page often fetches all of them."""
+        count = f"[{len(images)} image{'s' if len(images) > 1 else ''}]" if images else ""
+        self._add("you", "\n".join(filter(None, [question, count])))
         if self._chat is None and self._old and not self._saved.can_continue(self.id):
             self._add("error", "Claude Code no longer has this chat. Please start a new one.")
             return
@@ -100,7 +118,7 @@ class Conversation:
             self.busy = True
             self._stopped = False
             self._save()
-            self._chat.send(question)
+            self._chat.send(question, images)
         except OSError as error:
             self._add("error", f"Claude Code does not start: {error}")
         except ChatEnded:
@@ -238,6 +256,19 @@ class Conversation:
             message["state"] = "Not needed any more"
 
 
+def read_images(images: object) -> list[bytes] | None:
+    """The images of a request, sent as base64. None if one of them is not an
+    image for Claude, or if they are too many or too large."""
+    if not isinstance(images, list) or len(images) > MAX_IMAGES:
+        return None
+    try:
+        files = [base64.b64decode(image, validate=True) for image in images]
+    except (TypeError, ValueError):
+        return None
+    good = all(len(file) <= MAX_IMAGE and image_type(file) for file in files)
+    return files if good else None
+
+
 def create_app(
     key: str,
     start_chat: StartChat,
@@ -249,7 +280,7 @@ def create_app(
     """`folder` is where Claude works. Without `notes_folder` there are no notes,
     without `saved` no saved chats. Give the window a ticket of app.new_ticket()."""
     app = Flask(__name__)
-    app.config["MAX_CONTENT_LENGTH"] = 1_000_000
+    app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST
     address = f"{HOST}:{port}"
     lock = threading.Lock()  # requests come in several threads
 
@@ -323,14 +354,18 @@ def create_app(
 
     @app.post("/ask")
     def ask():
+        request.max_content_length = MAX_QUESTION
         body = request.get_json()
         question = body.get("question") if isinstance(body, dict) else None
-        if not isinstance(question, str) or not question.strip():
+        if not isinstance(question, str):
+            abort(400)
+        images = read_images(body.get("images", []))
+        if images is None or not (question.strip() or images):
             abort(400)
         with lock:
             if app.conversation.busy:
                 abort(409)
-            app.conversation.ask(question.strip())
+            app.conversation.ask(question.strip(), images)
         return {}
 
     @app.post("/answer")

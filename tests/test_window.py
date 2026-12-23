@@ -1,3 +1,4 @@
+import base64
 import json
 import sys
 import time
@@ -7,7 +8,7 @@ import pytest
 
 from helper import normal
 from helper.chat import Chat
-from helper.window import create_app, describe
+from helper.window import MAX_IMAGE, create_app, describe
 
 KEY = "the-key"
 ADDRESS = "127.0.0.1:8737"
@@ -23,6 +24,8 @@ def piece(text):
 call = {"type": "tool_use", "id": "1", "name": "Read"}
 for line in sys.stdin:
     question = json.loads(line)["message"]["content"]
+    if isinstance(question, list):
+        question = json.dumps(question)
     if question == "crash":
         sys.exit("it broke")
     if question == "wait":
@@ -118,6 +121,45 @@ def test_a_crash_is_shown(client):
     ask(client, "crash")
     last = finished_chat(client)["messages"][-1]
     assert last["role"] == "error" and "it broke" in last["text"]
+
+
+PNG = b"\x89PNG\r\n\x1a\n the rest"
+
+
+def ask_with_images(client, question, *images):
+    data = [base64.b64encode(image).decode() for image in images]
+    return client.post("/ask", json={"question": question, "images": data}, headers=GOOD)
+
+
+def test_images(client):
+    assert ask_with_images(client, "Look", PNG, b"\xff\xd8\xff rest").status_code == 200
+    first, *_, last = finished_chat(client)["messages"]
+    assert first["text"] == "Look\n[2 images]"
+    png, jpeg, text = json.loads(last["text"].removeprefix("You said "))
+    data = base64.b64encode(PNG).decode()
+    assert png["source"] == {"type": "base64", "media_type": "image/png", "data": data}
+    assert jpeg["source"]["media_type"] == "image/jpeg"
+    assert text == {"type": "text", "text": "Look"}
+
+
+def test_a_large_image_without_text(client):
+    assert ask_with_images(client, "", PNG.ljust(MAX_IMAGE)).status_code == 200
+    first, *_, last = finished_chat(client)["messages"]
+    assert first["text"] == "[1 image]"
+    assert len(json.loads(last["text"].removeprefix("You said "))) == 1
+
+
+def test_wrong_images(client):
+    for images in ([b"<svg/>"], [b""], [PNG, b"text"], [PNG] * 6, [PNG.ljust(MAX_IMAGE + 1)]):
+        assert ask_with_images(client, "Look", *images).status_code == 400
+    for images in ("x", None, [3], ["no base64!"], [None]):
+        body = {"question": "Look", "images": images}
+        assert client.post("/ask", json=body, headers=GOOD).status_code == 400
+    assert ask_with_images(client, "Look", *[PNG.ljust(MAX_IMAGE)] * 3).status_code == 413
+    # The other requests stay small
+    body = {"name": "x" * 1_000_001}
+    assert client.post("/rename", json=body, headers=GOOD).status_code == 413
+    assert finished_chat(client)["messages"] == []
 
 
 @pytest.mark.parametrize("question", ["", "  ", None, 3])

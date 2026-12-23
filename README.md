@@ -5,6 +5,7 @@ the same work as Claude Code in the terminal, and shows you every action that
 needs your permission before it happens.
 
 - **Chat** with Markdown, tables and code, and a button to stop an answer
+- **Images**: paste a screenshot into the question with Ctrl+V
 - **Permission cards**: you see exactly what Claude wants to do, then "Allow" or
   "Refuse"
 - **Saved chats** with names, to read them again or go on with them
@@ -41,6 +42,13 @@ Without a folder it is the current one. Only one window can run at a time.
 - **A new project folder:** start `claude` there once in the terminal first. The
   window does not ask if you trust the folder, and in a test with a new folder its
   `CLAUDE.md` was not loaded.
+
+### Images
+
+Ctrl+V in the question box adds an image from the clipboard: PNG, JPEG, GIF or
+WebP, up to 5 in one question, each up to 3.75 MB and 7 MB together. The chat then
+shows only "[1 image]". The window saves no copy, but Claude Code keeps the image
+in its own part of a saved chat.
 
 ### Permissions
 
@@ -128,8 +136,8 @@ Chrome window  <->  local web server (Flask)  <->  Claude Code
 Other programs and websites could also send requests to a local server. So it
 listens only on 127.0.0.1, checks the address and the origin of each request, and
 needs a secret key, new at each start. The browser gets the key for a ticket that
-works once. The page shows HTML in an answer as plain text and loads no images, so
-an answer cannot run code in the window.
+works once. The page shows HTML in an answer as plain text and loads no images from the
+web, so an answer cannot run code in the window or send data out with an image.
 
 ## Development
 

@@ -10,6 +10,7 @@ const list = document.getElementById("messages");
 const statusLine = document.getElementById("status");
 const form = document.getElementById("form");
 const question = document.getElementById("question");
+const images = document.getElementById("images");
 const send = document.getElementById("send");
 const stop = document.getElementById("stop");
 const newChat = document.getElementById("new");
@@ -17,6 +18,13 @@ const saveNote = document.getElementById("save-note");
 const openNotes = document.getElementById("open-notes");
 const openChats = document.getElementById("open-chats");
 
+// The same limits as in helper/window.py
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const MAX_IMAGES = 5;
+const MAX_IMAGE = 3_750_000;
+const MAX_ALL_IMAGES = 7_000_000; // about 9.4 MB as base64
+
+let pasted = []; // the images for the next question: the file and its preview
 let shownId = null;
 let shown = [];
 let problem = ""; // of the last click, until the next one works
@@ -173,11 +181,69 @@ async function act(path, body) {
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const text = question.value;
-  if (send.disabled || !text.trim()) return;
+  const sent = [...pasted];
+  if (send.disabled || !(text.trim() || sent.length)) return;
   send.disabled = true;
-  if (!(await act("/ask", { question: text }))) return; // the question stays in the box
+  const data = await Promise.all(sent.map(({ file }) => base64(file)));
+  // If it fails, the question stays in the box
+  if (!(await act("/ask", { question: text, images: data }))) return;
   question.value = "";
+  sent.forEach(removeImage);
   list.scrollTop = list.scrollHeight;
+});
+
+function base64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function removeImage(image) {
+  pasted = pasted.filter((other) => other !== image);
+  URL.revokeObjectURL(image.preview.querySelector("img").src);
+  image.preview.remove();
+}
+
+// Why this image cannot be sent, "" if it can
+function imageProblem(file) {
+  if (!IMAGE_TYPES.includes(file.type)) return "Only PNG, JPEG, GIF and WebP images can be sent.";
+  if (file.size > MAX_IMAGE) return "This image is too large (more than 3.75 MB).";
+  if (pasted.length >= MAX_IMAGES) return `Not more than ${MAX_IMAGES} images in one question.`;
+  const all = pasted.reduce((sum, image) => sum + image.file.size, file.size);
+  return all > MAX_ALL_IMAGES ? "The images are too large together (more than 7 MB)." : "";
+}
+
+function addImage(file) {
+  problem = imageProblem(file);
+  statusLine.textContent = problem;
+  if (problem) return;
+  const picture = document.createElement("img");
+  picture.src = URL.createObjectURL(file);
+  picture.alt = "Pasted image";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.textContent = "×";
+  remove.title = "Remove the image";
+  const preview = document.createElement("div");
+  preview.append(picture, remove);
+  const image = { file, preview };
+  remove.addEventListener("click", () => {
+    removeImage(image);
+    question.focus();
+  });
+  pasted.push(image);
+  images.append(preview);
+}
+
+question.addEventListener("paste", (event) => {
+  // Text first: office programs copy a table as text and also as an image
+  const files = [...event.clipboardData.files];
+  if (!files.length || event.clipboardData.getData("text/plain")) return;
+  event.preventDefault();
+  files.forEach(addImage);
 });
 
 question.addEventListener("keydown", (event) => {

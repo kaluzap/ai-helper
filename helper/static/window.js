@@ -11,6 +11,8 @@ const question = document.getElementById("question");
 const send = document.getElementById("send");
 const stop = document.getElementById("stop");
 const newChat = document.getElementById("new");
+const saveNote = document.getElementById("save-note");
+const openNotes = document.getElementById("open-notes");
 
 let shownId = null;
 let shown = [];
@@ -110,6 +112,8 @@ function show(chat) {
   });
   setBusy(chat.busy);
   folder.textContent = chat.folder;
+  openNotes.hidden = saveNote.hidden = !chat.notes; // the locked helper has none
+  saveNote.disabled = busy || !chat.messages.length;
   const waiting = chat.messages.some((message) => message.state === "open");
   statusLine.textContent = problem || (waiting ? "Waiting for your answer" : busy ? "Working…" : "");
   if (atEnd) list.scrollTop = list.scrollHeight;
@@ -167,6 +171,12 @@ newChat.addEventListener("click", async () => {
   if (list.children.length && !confirm("Start a new chat? This one is not saved.")) return;
   await act("/new", {});
   question.focus();
+});
+
+saveNote.addEventListener("click", async () => {
+  saveNote.disabled = true;
+  await act("/ask", { question: "Save the result of this chat as a note." });
+  list.scrollTop = list.scrollHeight;
 });
 
 // The address holds a ticket that works once; it is changed for the key

@@ -1,6 +1,7 @@
 import json
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -65,7 +66,8 @@ for line in sys.stdin:
 
 @pytest.fixture
 def client(tmp_path):
-    app = create_app(KEY, lambda: Chat([sys.executable, "-c", FAKE], tmp_path))
+    start_chat = lambda: Chat([sys.executable, "-c", FAKE], tmp_path)
+    app = create_app(KEY, start_chat, notes_folder=tmp_path)
     yield app.test_client()
     app.conversation.close()
 
@@ -138,8 +140,9 @@ def test_no_question(client, question):
 )
 def test_wrong_requests_are_refused(client, change):
     headers = {name: value for name, value in {**GOOD, **change}.items() if value is not None}
-    assert client.get("/chat", headers=headers).status_code == 403
-    for path in ("/ask", "/answer", "/stop", "/new"):
+    for path in ("/chat", "/notes"):
+        assert client.get(path, headers=headers).status_code == 403
+    for path in ("/ask", "/answer", "/stop", "/new", "/notes/delete"):
         answer = client.post(path, json={"question": "x"}, headers=headers)
         assert answer.status_code == 403
     assert finished_chat(client)["messages"] == []
@@ -242,7 +245,33 @@ def test_a_ticket_works_once(client):
     assert login(ticket).status_code == 403
 
 
+def test_notes(client, tmp_path):
+    (tmp_path / "2026-01-05_bread.txt").write_text("Bread\n")
+    chat = client.get("/chat", headers=GOOD).json
+    answer = client.get("/notes", headers=GOOD).json
+    assert chat["notes"] is True and answer["folder"] == str(tmp_path)
+    assert [note["title"] for note in answer["notes"]] == ["Bread"]
+
+    def delete(body):
+        return client.post("/notes/delete", json=body, headers=GOOD).status_code
+
+    for wrong in ({}, [], {"file": 3}, {"file": "../x.txt"}):
+        assert delete(wrong) == 404
+    assert delete({"file": "2026-01-05_bread.txt"}) == 200
+    assert client.get("/notes", headers=GOOD).json["notes"] == []
+
+
+def test_the_locked_helper_has_no_notes(tmp_path):
+    client = create_app(KEY, lambda: None).test_client()
+    assert client.get("/chat", headers=GOOD).json["notes"] is False
+    assert client.get("/notes", headers=GOOD).status_code == 404
+    answer = client.post("/notes/delete", json={"file": "x.txt"}, headers=GOOD)
+    assert answer.status_code == 404
+
+
 def test_the_normal_helper_asks():
-    command = normal.command()
+    command = normal.command(Path("/notes/project"))
+    assert "--add-dir=/notes/project" in command
+    assert any("files in /notes/project." in argument for argument in command)
     assert "--permission-mode=manual" in command and "--permission-prompts=host" in command
     assert '--settings={"permissions": {"ask": ["SendMessage"]}}' in command

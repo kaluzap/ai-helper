@@ -7,14 +7,18 @@ terminal, it asks the program that started it, and the user answers.
 """
 
 import json
+from pathlib import Path
+
+from helper import notes
 
 # More questions than in the terminal: a message can make another session act,
 # and Claude Code sends it without asking
 SETTINGS = {"permissions": {"ask": ["SendMessage"]}}
 
 
-def command(model: str | None = None) -> list[str]:
-    """The command line of the helper. It stays open, see strict.command."""
+def command(notes_folder: Path, model: str | None = None) -> list[str]:
+    """The command line of the helper. It stays open, see strict.command.
+    Claude may read `notes_folder` without asking, but not write there."""
     return [
         "claude",
         "--print",
@@ -25,6 +29,8 @@ def command(model: str | None = None) -> list[str]:
         "--permission-prompts=host",
         "--permission-prompt-tool=stdio",
         f"--settings={json.dumps(SETTINGS)}",
+        f"--add-dir={notes_folder}",
+        f"--append-system-prompt={notes.RULES.format(folder=notes_folder)}",
         # These need a menu of their own; without them Claude asks in the chat
         "--disallowedTools=AskUserQuestion,EnterPlanMode,ExitPlanMode",
         *([f"--model={model}"] if model else []),

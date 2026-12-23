@@ -26,7 +26,7 @@ from pathlib import Path
 from flask import Flask, abort, request
 from werkzeug.serving import make_server
 
-from helper import normal, strict
+from helper import normal, notes, strict
 from helper.chat import WORKSPACE, Chat, ChatEnded, new_text, tools_failed, tools_used
 
 HOST = "127.0.0.1"
@@ -198,9 +198,13 @@ class Conversation:
 
 
 def create_app(
-    key: str, start_chat: Callable[[], Chat], folder: str = "", port: int = PORT
+    key: str,
+    start_chat: Callable[[], Chat],
+    folder: str = "",
+    port: int = PORT,
+    notes_folder: Path | None = None,
 ) -> Flask:
-    """`folder` is only shown. Give the window a ticket of app.new_ticket()."""
+    """`folder` is only shown. Without `notes_folder` there are no notes. Give the window a ticket of app.new_ticket()."""
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1_000_000
     address = f"{HOST}:{port}"
@@ -265,6 +269,7 @@ def create_app(
             "folder": folder,
             "id": conversation.id,
             "messages": conversation.messages,
+            "notes": notes_folder is not None,
         }
 
     @app.post("/ask")
@@ -302,6 +307,20 @@ def create_app(
         old.close()
         return {}
 
+    @app.get("/notes")
+    def all_notes():
+        if notes_folder is None:
+            abort(404)
+        return {"folder": str(notes_folder), "notes": notes.read_all(notes_folder)}
+
+    @app.post("/notes/delete")
+    def delete_note():
+        body = request.get_json()
+        name = body.get("file") if isinstance(body, dict) else None
+        if notes_folder is None or not notes.delete(notes_folder, name):
+            abort(404)
+        return {}
+
     return app
 
 
@@ -335,15 +354,18 @@ def main() -> None:
         folder = WORKSPACE
         folder.mkdir(exist_ok=True)
         command = strict.command(folder)
+        notes_folder = None
     else:
         folder = (args.folder or Path()).resolve()
         if not folder.is_dir():
             parser.error(f"there is no folder {folder}")
-        command = normal.command()
+        notes_folder = notes.folder_of(folder)
+        notes_folder.mkdir(parents=True, exist_ok=True)
+        command = normal.command(notes_folder)
     logging.getLogger("werkzeug").setLevel(logging.ERROR)  # no line per request
     key = secrets.token_urlsafe(32)
     shown_folder = f"{folder} (locked)" if args.locked else str(folder)
-    app = create_app(key, lambda: Chat(command, folder), shown_folder, PORT)
+    app = create_app(key, lambda: Chat(command, folder), shown_folder, PORT, notes_folder)
     try:
         server = make_server(HOST, PORT, app, threaded=True)
     except SystemExit:  # the port is in use, werkzeug has said so

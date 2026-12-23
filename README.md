@@ -52,6 +52,20 @@ Markdown is drawn by [markdown-it](https://github.com/markdown-it/markdown-it)
 15.2.1 (MIT), a copy in `helper/static/`. HTML in an answer stays plain text and
 images are not loaded, so an answer cannot run code or send data out.
 
+### Notes
+
+"Save as note" asks Claude to write the result of the chat as a plain text file;
+you see the whole text and allow it. "Notes" shows them by day, with search, copy
+and delete (a deleted note is only moved to the subfolder `deleted`). Claude can
+read the notes of the open project without asking, and is told to look there
+before it researches something again.
+
+Each project has its own folder, `~/ai-notes/<name of the project folder>`; two
+projects with the same folder name share it. If a project has notes of its own,
+they are not mixed with these. The locked helper has no notes.
+
+### The conversation
+
 One Claude Code stays open and remembers the conversation until the chat ends;
 the conversation is not saved.
 

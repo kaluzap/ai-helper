@@ -7,11 +7,16 @@
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/markdown-it.min.js" defer></script>
   <script src="/static/window.js" defer></script>
+  <script src="/static/notes.js" defer></script>
 </head>
 <body>
   <header>
     <h1>AI helper <span id="folder"></span></h1>
-    <button id="new" type="button">New chat</button>
+    <nav>
+      <button id="save-note" type="button" hidden>Save as note</button>
+      <button id="open-notes" type="button" hidden>Notes</button>
+      <button id="new" type="button">New chat</button>
+    </nav>
   </header>
   <main id="messages" aria-live="polite"></main>
   <p id="status" role="status"></p>
@@ -21,5 +26,18 @@
     <button id="send">Send</button>
     <button id="stop" type="button" hidden>Stop</button>
   </form>
+  <dialog id="notes" aria-label="Notes">
+    <header>
+      <input id="search" type="search" placeholder="Search in the notes" aria-label="Search">
+      <nav>
+        <button id="copy-note" type="button" disabled>Copy</button>
+        <button id="delete-note" type="button" disabled>Delete</button>
+        <button id="close-notes" type="button">Close</button>
+      </nav>
+    </header>
+    <div id="note-list"></div>
+    <pre id="note-text" tabindex="0"></pre>
+    <p id="notes-status" role="status"></p>
+  </dialog>
 </body>
 </html>

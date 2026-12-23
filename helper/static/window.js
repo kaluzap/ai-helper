@@ -168,7 +168,10 @@ stop.addEventListener("click", async () => {
 });
 
 newChat.addEventListener("click", async () => {
-  if (list.children.length && !confirm("Start a new chat? This one is not saved.")) return;
+  const warning =
+    "Start a new chat? The questions and answers of this chat will be lost." +
+    (openNotes.hidden ? "" : " Your notes stay.");
+  if (list.children.length && !confirm(warning)) return;
   await act("/new", {});
   question.focus();
 });

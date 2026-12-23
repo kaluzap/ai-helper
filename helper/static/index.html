@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>AI helper</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/window.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>AI helper</h1>
+    <button id="new" type="button">New chat</button>
+  </header>
+  <main id="messages" aria-live="polite"></main>
+  <p id="status" role="status"></p>
+  <form id="form">
+    <textarea id="question" rows="3" aria-label="Question"
+      placeholder="Ask something. Enter sends, Shift+Enter makes a new line." autofocus></textarea>
+    <button id="send">Send</button>
+  </form>
+</body>
+</html>

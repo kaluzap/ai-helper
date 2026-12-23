@@ -61,6 +61,13 @@ def test_ask_after_close(fake_chat):
 
 def test_new_text_and_tools_used():
     piece = {"type": "stream_event", "event": {"delta": {"type": "text_delta", "text": "Hi"}}}
-    call = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read"}]}}
-    assert chat.new_text(piece) == "Hi" and chat.tools_used(piece) == []
-    assert chat.new_text(call) == "" and chat.tools_used(call) == ["Read"]
+    call = {
+        "type": "assistant",
+        "message": {"content": [{"type": "tool_use", "id": "7", "name": "Read"}]},
+    }
+    result = {"type": "tool_result", "tool_use_id": "7", "content": "no", "is_error": True}
+    refused = {"type": "user", "message": {"content": [result]}}
+    assert chat.new_text(piece) == "Hi" and chat.tools_used(piece) == {}
+    assert chat.new_text(call) == "" and chat.tools_used(call) == {"7": "Read"}
+    assert chat.tools_failed(refused) == ["7"] and chat.tools_failed(call) == []
+    assert chat.tools_failed({"type": "user", "message": {"content": "only text"}}) == []

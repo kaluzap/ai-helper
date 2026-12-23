@@ -114,12 +114,24 @@ def new_text(event: dict) -> str:
     return delta.get("text", "") if delta.get("type") == "text_delta" else ""
 
 
-def tools_used(event: dict) -> list[str]:
-    """The names of the tools that Claude calls in this event."""
-    if event.get("type") != "assistant":
+def _blocks(event: dict, event_type: str, block_type: str) -> list[dict]:
+    if event.get("type") != event_type:
         return []
-    content = event.get("message", {}).get("content", [])
-    return [block["name"] for block in content if block.get("type") == "tool_use"]
+    content = event.get("message", {}).get("content")
+    if not isinstance(content, list):  # it can be only a text
+        return []
+    return [block for block in content if block.get("type") == block_type]
+
+
+def tools_used(event: dict) -> dict[str, str]:
+    """The tools that Claude calls in this event: the id of the call and the name."""
+    return {block["id"]: block["name"] for block in _blocks(event, "assistant", "tool_use")}
+
+
+def tools_failed(event: dict) -> list[str]:
+    """The ids of the calls that were refused or failed, as told by this event."""
+    results = _blocks(event, "user", "tool_result")
+    return [block["tool_use_id"] for block in results if block.get("is_error")]
 
 
 def main() -> None:
@@ -137,7 +149,7 @@ def main() -> None:
             try:
                 for event in chat.ask(question):
                     print(new_text(event), end="", flush=True)
-                    for name in tools_used(event):
+                    for name in tools_used(event).values():
                         print(f"\n[{name}]", flush=True)
                     if event.get("type") == "result" and event.get("is_error"):
                         print(f"\nError: {event.get('result') or event.get('subtype')}")

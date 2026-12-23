@@ -4,13 +4,14 @@ A chat window that is always open, with Claude Code behind it: the model
 decides, Python and the Linux tools of this computer do the work. The helper
 is locked into its own folder and has no access to the rest of the computer.
 
-**Status:** the strict settings, their test and a simple chat in the terminal.
-There is no window yet.
+**Status:** a plain chat window. Markdown, a stop button and images are not there
+yet.
 
 ## Requirements
 
 - Linux, Python 3.10 or newer
 - [Claude Code](https://code.claude.com/docs), signed in
+- Google Chrome or Chromium, for the window
 - `bubblewrap` and `socat` for the sandbox:
   `sudo apt install bubblewrap socat`
 - Ubuntu 24.04 also needs an AppArmor profile that lets bubblewrap work, see
@@ -24,11 +25,17 @@ venv/bin/pip install -e ".[dev]"
 venv/bin/pre-commit install
 ```
 
-## Chat in the terminal
+## The chat
 
 ```bash
-venv/bin/python -m helper.chat
+venv/bin/python -m helper.window    # in a window of its own
+venv/bin/python -m helper.chat      # in the terminal, to try it without a window
 ```
+
+The window belongs to a small web server in the terminal. Closing the window
+does not end the chat: Enter in the terminal opens it again, Ctrl+C ends all.
+The server listens only on 127.0.0.1 and refuses every request to the chat
+without the secret key, which is new at each start.
 
 One locked Claude Code stays open and remembers the conversation until the
 chat ends; nothing of it is saved. Its folder is `~/ai-helper-workspace`,

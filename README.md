@@ -4,8 +4,7 @@ A chat window that is always open, with Claude Code behind it: the model
 decides, Python and the Linux tools of this computer do the work. The helper
 is locked into its own folder and has no access to the rest of the computer.
 
-**Status:** a plain chat window. Markdown, a stop button and images are not there
-yet.
+**Status:** a chat window. Pasting images is not there yet.
 
 ## Requirements
 
@@ -36,6 +35,10 @@ The window belongs to a small web server in the terminal. Closing the window
 does not end the chat: Enter in the terminal opens it again, Ctrl+C ends all.
 The server listens only on 127.0.0.1 and refuses every request to the chat
 without the secret key, which is new at each start.
+
+Markdown is drawn by [markdown-it](https://github.com/markdown-it/markdown-it)
+15.2.1 (MIT), a copy in `helper/static/`. HTML in an answer stays plain text and
+images are not loaded, so an answer cannot run code or send data out.
 
 One locked Claude Code stays open and remembers the conversation until the
 chat ends; nothing of it is saved. Its folder is `~/ai-helper-workspace`,

@@ -12,6 +12,7 @@ import os
 import signal
 import subprocess
 import tempfile
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -36,6 +37,7 @@ class Chat:
     ):
         # A file and not a pipe: nobody reads it in between, a pipe could get full
         self._errors = tempfile.TemporaryFile("w+")
+        self._input_lock = threading.Lock()  # stop() comes from another thread
         self._process = subprocess.Popen(
             strict.command(workspace, extra_allowed, model),
             cwd=workspace,
@@ -54,11 +56,7 @@ class Chat:
         the last one has the type 'result'. Read them all before the next
         question. Raises ChatEnded if Claude Code ends before that."""
         message = {"type": "user", "message": {"role": "user", "content": question}}
-        try:
-            self._process.stdin.write(json.dumps(message) + "\n")
-            self._process.stdin.flush()
-        except (OSError, ValueError):  # it has ended, or close() was called
-            raise ChatEnded(self._error_text()) from None
+        self._send(message)
         for line in self._process.stdout:
             try:
                 event = json.loads(line)
@@ -70,6 +68,12 @@ class Chat:
             if event.get("type") == "result":
                 return
         raise ChatEnded(self._error_text())
+
+    def stop(self) -> None:
+        """Stops the answer, not the chat: ask() then soon gives its 'result',
+        with is_error. Does nothing if there is no answer to stop."""
+        request = {"subtype": "interrupt"}
+        self._send({"type": "control_request", "request_id": "stop", "request": request})
 
     def kill(self) -> None:
         """Ends Claude Code and all it started, at once. May be called from
@@ -98,6 +102,14 @@ class Chat:
 
     def __exit__(self, *_) -> None:
         self.close()
+
+    def _send(self, message: dict) -> None:
+        try:
+            with self._input_lock:
+                self._process.stdin.write(json.dumps(message) + "\n")
+                self._process.stdin.flush()
+        except (OSError, ValueError):  # it has ended, or close() was called
+            raise ChatEnded(self._error_text()) from None
 
     def _error_text(self) -> str:
         if self._errors.closed:

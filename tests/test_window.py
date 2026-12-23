@@ -21,6 +21,11 @@ for line in sys.stdin:
     question = json.loads(line)["message"]["content"]
     if question == "crash":
         sys.exit("it broke")
+    if question == "wait":
+        piece("Once upon")
+        assert json.loads(sys.stdin.readline())["request"] == {"subtype": "interrupt"}
+        send(type="result", is_error=True, subtype="error_during_execution")
+        continue
     if question == "hang":
         time.sleep(60)
     call = {"type": "tool_use", "id": "1", "name": "Read"}
@@ -74,6 +79,15 @@ def test_one_question_at_a_time_and_new_chat(client):
     assert finished_chat(client)["messages"][-1]["text"] == "You said hello"
 
 
+def test_stop_keeps_the_chat(client):
+    assert client.post("/stop", json={}, headers=GOOD).status_code == 200  # nothing to stop
+    ask(client, "wait")
+    assert client.post("/stop", json={}, headers=GOOD).status_code == 200
+    assert finished_chat(client)["messages"][-1] == {"role": "tool", "text": "Stopped"}
+    ask(client, "hello")
+    assert finished_chat(client)["messages"][-1]["text"] == "You said hello"
+
+
 def test_a_crash_is_shown(client):
     ask(client, "crash")
     last = finished_chat(client)["messages"][-1]
@@ -101,7 +115,7 @@ def test_no_question(client, question):
 def test_wrong_requests_are_refused(client, change):
     headers = {name: value for name, value in {**GOOD, **change}.items() if value is not None}
     assert client.get("/chat", headers=headers).status_code == 403
-    for path in ("/ask", "/new"):
+    for path in ("/ask", "/stop", "/new"):
         answer = client.post(path, json={"question": "x"}, headers=headers)
         assert answer.status_code == 403
     assert finished_chat(client)["messages"] == []

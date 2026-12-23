@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width">
   <title>AI helper</title>
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/markdown-it.min.js" defer></script>
   <script src="/static/window.js" defer></script>
 </head>
 <body>
@@ -18,6 +19,7 @@
     <textarea id="question" rows="3" aria-label="Question"
       placeholder="Ask something. Enter sends, Shift+Enter makes a new line." autofocus></textarea>
     <button id="send">Send</button>
+    <button id="stop" type="button" hidden>Stop</button>
   </form>
 </body>
 </html>

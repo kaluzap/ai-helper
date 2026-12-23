@@ -7,11 +7,31 @@ const statusLine = document.getElementById("status");
 const form = document.getElementById("form");
 const question = document.getElementById("question");
 const send = document.getElementById("send");
+const stop = document.getElementById("stop");
 const newChat = document.getElementById("new");
 
 let shownId = null;
+let shownTexts = [];
 let busy = false;
 let timer = null;
+
+// HTML in an answer stays text (html: false), and images are off: loading one
+// from the web could send data out
+const markdown = markdownit({ html: false, linkify: true }).disable("image");
+markdown.linkify.set({ fuzzyLink: false, fuzzyEmail: false }); // "strict.py" is no website
+markdown.renderer.rules.link_open = (tokens, i, options, env, self) => {
+  tokens[i].attrSet("target", "_blank");
+  tokens[i].attrSet("rel", "noopener noreferrer");
+  return self.renderToken(tokens, i, options);
+};
+// The rules of the page forbid style="text-align:right": use a class instead
+for (const cell of ["th_open", "td_open"]) {
+  markdown.renderer.rules[cell] = (tokens, i, options, env, self) => {
+    const align = /text-align:\s*(\w+)/.exec(tokens[i].attrGet("style") ?? "");
+    tokens[i].attrs = align ? [["class", align[1]]] : null;
+    return self.renderToken(tokens, i, options);
+  };
+}
 
 async function call(path, body) {
   const options = { headers: { "X-Key": key } };
@@ -33,10 +53,18 @@ async function call(path, body) {
   return response.json();
 }
 
+function setBusy(value) {
+  busy = value;
+  send.disabled = busy;
+  send.hidden = busy;
+  stop.hidden = !busy;
+}
+
 function show(chat) {
   const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
   if (chat.id !== shownId) {
     list.replaceChildren();
+    shownTexts = [];
     shownId = chat.id;
   }
   chat.messages.forEach((message, i) => {
@@ -46,11 +74,12 @@ function show(chat) {
       element.className = `message ${message.role}`;
       list.append(element);
     }
-    // Only as text, never as HTML: an answer must not run code here
-    if (element.textContent !== message.text) element.textContent = message.text;
+    if (shownTexts[i] === message.text) return;
+    shownTexts[i] = message.text;
+    if (message.role === "helper") element.innerHTML = markdown.render(message.text);
+    else element.textContent = message.text;
   });
-  busy = chat.busy;
-  send.disabled = busy;
+  setBusy(chat.busy);
   statusLine.textContent = busy ? "Working…" : "";
   if (atEnd) list.scrollTop = list.scrollHeight;
 }
@@ -59,8 +88,7 @@ async function refresh() {
   try {
     show(await call("/chat"));
   } catch (error) {
-    busy = false;
-    send.disabled = false;
+    setBusy(false);
     statusLine.textContent = error.message;
   }
   clearTimeout(timer);
@@ -90,6 +118,15 @@ question.addEventListener("keydown", (event) => {
     event.preventDefault();
     form.requestSubmit();
   }
+});
+
+stop.addEventListener("click", async () => {
+  try {
+    await call("/stop", {});
+  } catch (error) {
+    statusLine.textContent = error.message;
+  }
+  question.focus();
 });
 
 newChat.addEventListener("click", async () => {

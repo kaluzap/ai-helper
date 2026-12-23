@@ -43,6 +43,7 @@ class Conversation:
         self.messages: list[dict] = []
         self.busy = False
         self._workspace = workspace
+        self._stopped = False
         self._chat: Chat | None = None
         self._thread: threading.Thread | None = None
 
@@ -56,8 +57,19 @@ class Conversation:
                 self._add("error", f"Claude Code does not start: {error}")
                 return
         self.busy = True
+        self._stopped = False
         self._thread = threading.Thread(target=self._answer, args=(question,), daemon=True)
         self._thread.start()
+
+    def stop(self) -> None:
+        """Stops the answer; the chat goes on."""
+        if not self.busy:
+            return
+        self._stopped = True
+        try:
+            self._chat.stop()
+        except ChatEnded:
+            pass  # the thread of the answer shows it
 
     def close(self) -> None:
         if self._chat is None:
@@ -85,7 +97,11 @@ class Conversation:
                 for id_ in tools_failed(event):
                     if id_ in tools:
                         tools[id_]["text"] += ": refused or failed"
-                if event.get("type") == "result" and event.get("is_error"):
+                if event.get("type") != "result" or not event.get("is_error"):
+                    continue
+                if self._stopped:
+                    self._add("tool", "Stopped")
+                else:
                     self._add("error", str(event.get("result") or event.get("subtype")))
         except ChatEnded as error:
             self._add("error", f"The helper has ended, please start a new chat. {error}")
@@ -148,6 +164,12 @@ def create_app(key: str, port: int = PORT, workspace: Path = WORKSPACE) -> Flask
             if app.conversation.busy:
                 abort(409)
             app.conversation.ask(question.strip())
+        return {}
+
+    @app.post("/stop")
+    def stop():
+        with lock:
+            app.conversation.stop()
         return {}
 
     @app.post("/new")

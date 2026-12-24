@@ -1,5 +1,6 @@
 """
-How carefully the user should look at a permission card: a colour and a reason.
+How carefully the user should look at a permission card: a colour and a reason,
+and the websites in the action.
 
 Fixed rules decide, not Claude. They only find what they know: a dangerous
 command can be written in a way that is not found, so no level means "safe" and
@@ -75,6 +76,17 @@ COMMANDS = [
     ),
 ]
 
+# Well-known sites, shown without the part in front: upload.wikimedia.org. Any
+# other address is shown in full: anybody can have a name at e.g. github.io
+KNOWN_SITES = ("wikipedia.org", "wikimedia.org")
+NOT_CLEAR = "address not clear"
+_DOWNLOAD = _word("curl|wget")
+# Options that can lead to another address than the one in the command
+_OTHER_ADDRESS = (
+    r"\s(?:-\w*[xK]|--(?:config|proxy|preproxy|socks\w*|resolve|connect-to|input-file|execute)\b"
+    r"|--url-query\b)|" + _word("wget") + _REST + r"\s-\w*[ie]\b"
+)
+
 
 def rate(tool: str, tool_input: dict, project: Path, notes: Path | None) -> dict:
     """The level and the reason, as shown on the card."""
@@ -82,7 +94,36 @@ def rate(tool: str, tool_input: dict, project: Path, notes: Path | None) -> dict
         level, reason = _rate(tool, tool_input, project, notes)
     except (OSError, LookupError, ValueError, RuntimeError, TypeError, AttributeError):
         level, reason = CAREFUL, "the program does not understand this action"
-    return {"level": level, "reason": reason}
+    return {"level": level, "reason": reason, "internet": websites(tool, tool_input)}
+
+
+def websites(tool: str, tool_input: dict) -> str:
+    """The websites in a command or a WebFetch, '' if there are none. Only a help
+    for reading: a script can use others, and a website can lead to another."""
+    text = tool_input.get({"Bash": "command", "WebFetch": "url"}.get(tool))
+    if not isinstance(text, str):
+        return ""
+    text = text.replace("\\\n", "")  # as the shell does: the address can go on there
+    sites = [_site(address) for address in re.findall(r"(?i)\b(?:https?|ftp)://([^/?#\s]*)", text)]
+    if tool == "Bash":
+        for part in re.split(r"[;&|\n]", text):
+            if re.search(_DOWNLOAD, part) and (
+                "://" not in part or re.search(_OTHER_ADDRESS, part)
+            ):
+                sites.append(NOT_CLEAR)
+    return ", ".join(dict.fromkeys(sites))
+
+
+def _site(address: str) -> str:
+    """The website of an address, without https:// and the path."""
+    # What can follow an address in a command, e.g. the closing quote
+    address = address.rstrip("\"'`,;)]}>&|")
+    # https://wikipedia.org@example.com is an address of example.com
+    host = re.sub(r":\d*$", "", address.rpartition("@")[2]).lower()
+    # Also not clear: variables, quotes inside, and letters that only look like a-z
+    if not re.fullmatch(r"[a-z0-9.-]+", host) or not re.fullmatch(r"[\w.:@%+~-]+", address):
+        return NOT_CLEAR
+    return next((site for site in KNOWN_SITES if host.endswith(f".{site}")), host)
 
 
 def _rate(tool: str, tool_input: dict, project: Path, notes: Path | None) -> tuple[str, str]:

@@ -127,6 +127,12 @@ function showQuestion(element, message) {
     label.className = "risk";
     label.textContent = `${RISKS[risk.level]}: ${risk.reason}`;
     title.after(label);
+    if (risk.internet) {
+      const internet = document.createElement("p");
+      internet.className = "internet";
+      internet.textContent = `Internet: ${risk.internet}`;
+      title.after(internet);
+    }
     element.classList.add(risk.level);
   }
   if (message.state !== "open") {

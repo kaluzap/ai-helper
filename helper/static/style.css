@@ -80,6 +80,7 @@ main { flex: 1; overflow-y: auto; padding: 16px; }
 .question.danger { --risk: var(--error); }
 .question.open { border: 2px solid var(--risk); border-left-width: 8px; }
 .question .risk { margin: 4px 0 0; color: var(--risk); font-weight: bold; }
+.question .internet { margin: 4px 0 0; font-weight: bold; }
 .question pre { max-height: 40vh; margin: 8px 0; padding: 10px 12px; overflow: auto;
   border-radius: 8px; background: var(--code); font: 13px ui-monospace, monospace;
   white-space: pre-wrap; }

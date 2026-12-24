@@ -75,6 +75,11 @@ Fixed rules in `helper/risk.py` decide this, not Claude. They miss what they do 
 know, for example a script that deletes files: orange does not mean harmless. On a
 red card, "Refuse" is the first button.
 
+If a command contains web addresses, the card also names the websites, for example
+"Internet: wikimedia.org". The window reads them from the command, not from what Claude
+says about it. "Address not clear" means: read the command. This line is only a help
+too: a script can use other websites, and a website can lead to another one.
+
 ### Chats
 
 "Chats" lists the saved chats of the project. The name of a chat is its first

@@ -21,6 +21,8 @@ the file, without a folder.
 and ".". Use a new name for each image, never overwrite one.
 - An image from the web is not shown, only a link to it. To show it, download it into this folder \
 and name its source in the answer.
+- Download each image with one simple curl command of its own, with the full https address in it \
+and no other steps: the user sees the website on the permission card and decides by it.
 - Show an image when the user asks for one or when it clearly helps.
 """
 

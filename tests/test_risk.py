@@ -125,3 +125,43 @@ def test_files(places, path, level):
 )
 def test_unknown_and_strange_ones(tool, tool_input):
     assert risk.rate(tool, tool_input, Path("/work"), None)["level"] == CAREFUL
+
+
+@pytest.mark.parametrize(
+    "text, internet",
+    [
+        ("ls -la", ""),
+        ("curl -o a.jpg 'https://thumb.wikimedia.org/a/b.jpg?x=1&y=2'", "wikimedia.org"),
+        ("curl https://EN.wikipedia.org:443/x", "wikipedia.org"),
+        ("curl \\\n https://example.com", "example.com"),
+        ("curl https://a.com/x; wget http://b.com && curl https://a.com/y", "a.com, b.com"),
+        ("git clone https://github.com/x/y", "github.com"),
+        ("python3 -c 'get(\"https://example.com\")'", "example.com"),
+        # Names that only look like a known site
+        ("curl https://wikipedia.org.example.com/x", "wikipedia.org.example.com"),
+        ("curl https://notwikipedia.org/x", "notwikipedia.org"),
+        ("curl https://wikipedia.org@example.com/x", "example.com"),
+        ("curl https://someone.github.io", "someone.github.io"),
+        ("curl https://wikip\u0435dia.org/x", risk.NOT_CLEAR),
+        ("curl https://wikipedia.org\\\n.example.com/x", "wikipedia.org.example.com"),
+        # Addresses that the shell or curl changes
+        ("curl $URL", risk.NOT_CLEAR),
+        ("curl https://$HOST/x", risk.NOT_CLEAR),
+        ("curl example.com", risk.NOT_CLEAR),
+        ("curl https://{a.com,b.com}/x", risk.NOT_CLEAR),
+        ("curl https://a.com'.b.com'/x", risk.NOT_CLEAR),
+        ("curl 'https://a.com\\\\@b.com/x'", risk.NOT_CLEAR),
+        ("curl https://a.com; curl $URL", f"a.com, {risk.NOT_CLEAR}"),
+        ("curl -K file https://a.com", f"a.com, {risk.NOT_CLEAR}"),
+        ("curl -sx b.com https://a.com", f"a.com, {risk.NOT_CLEAR}"),
+        ("wget -i list https://a.com", f"a.com, {risk.NOT_CLEAR}"),
+    ],
+)
+def test_websites(text, internet):
+    assert risk.rate("Bash", {"command": text}, Path("/work"), None)["internet"] == internet
+
+
+def test_websites_of_other_tools():
+    assert risk.websites("WebFetch", {"url": "https://example.com/x"}) == "example.com"
+    assert risk.websites("Write", {"content": "https://example.com"}) == ""
+    assert risk.websites("Bash", {}) == risk.websites("Bash", {"command": 3}) == ""

@@ -30,6 +30,7 @@ from pathlib import Path
 from flask import Flask, abort, request
 from werkzeug.serving import make_server
 
+from helper import images as shown_images
 from helper import normal, notes, risk, running, strict
 from helper.chat import (
     WORKSPACE,
@@ -55,7 +56,8 @@ MAX_QUESTION = 10_000_000
 MAX_IMAGES = 5
 MAX_IMAGE = 3_750_000  # bytes of the file
 # The page may load only its own files, and no other page may show it. blob: is
-# an image that the user has pasted, never one from the web
+# an image that the user has pasted or that the page got from /images, never one
+# from the web
 PAGE_RULES = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
     "img-src blob:; "
@@ -453,6 +455,15 @@ def create_app(
             abort(404)
         return {"folder": str(notes_folder), "notes": notes.read_all(notes_folder)}
 
+    @app.get("/images/<name>")
+    def image(name: str):
+        """An image of an answer. The page asks with the key, as for the chat."""
+        found = notes_folder and shown_images.read(shown_images.folder_of(notes_folder), name)
+        if not found:
+            abort(404)
+        content, kind = found
+        return app.response_class(content, mimetype=kind)
+
     @app.post("/notes/delete")
     def delete_note():
         body = request.get_json()
@@ -503,7 +514,7 @@ def main() -> None:
         if not folder.is_dir():
             parser.error(f"there is no folder {folder}")
         notes_folder = notes.folder_of(folder)
-        notes_folder.mkdir(parents=True, exist_ok=True)
+        shown_images.folder_of(notes_folder).mkdir(parents=True, exist_ok=True)
         saved = SavedChats(folder)
 
         def start_chat(id_: str, go_on: bool) -> Chat:

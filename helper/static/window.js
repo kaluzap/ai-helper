@@ -35,14 +35,24 @@ let saved = false; // whether the chats are saved
 let timer = null;
 let ended = false; // after "Quit"
 
-// HTML in an answer stays text (html: false), and images are off: loading one
-// from the web could send data out
-const markdown = markdownit({ html: false, linkify: true }).disable("image");
+// HTML in an answer stays text (html: false)
+const markdown = markdownit({ html: false, linkify: true });
 markdown.linkify.set({ fuzzyLink: false, fuzzyEmail: false }); // "strict.py" is no website
 markdown.renderer.rules.link_open = (tokens, i, options, env, self) => {
   tokens[i].attrSet("target", "_blank");
   tokens[i].attrSet("rel", "noopener noreferrer");
   return self.renderToken(tokens, i, options);
+};
+// Only a file of the images folder is shown, see helper/images.py. Any other image
+// is only a link: loading one from the web could send data out
+markdown.renderer.rules.image = (tokens, i, options, env, self) => {
+  const escape = markdown.utils.escapeHtml;
+  const source = tokens[i].attrGet("src");
+  const caption = escape(self.renderInlineAsText(tokens[i].children, options, env));
+  if (/^[\w-][\w.-]*$/.test(source)) return `<img data-file="${source}" alt="${caption}">`;
+  if (!/^https?:/i.test(source)) return `[image: ${caption || escape(source)}]`;
+  const link = `href="${escape(source)}" target="_blank" rel="noopener noreferrer"`;
+  return `<a ${link}>${caption || escape(source)}</a>`;
 };
 // The rules of the page forbid style="text-align:right": use a class instead
 for (const cell of ["th_open", "td_open"]) {
@@ -71,6 +81,31 @@ async function call(path, body) {
   }
   if (!response.ok) throw new Error(`That did not work (error ${response.status}).`);
   return response.json();
+}
+
+const loaded = new Map(); // the images of the answers: the name and the blob: address
+
+// An <img> cannot send the key, so the page gets the file and shows it as a blob
+async function loadImage(picture) {
+  const name = picture.dataset.file;
+  picture.title = picture.alt;
+  picture.addEventListener("load", () => {
+    if (picture.dataset.atEnd) list.scrollTop = list.scrollHeight;
+  });
+  if (!loaded.has(name)) {
+    try {
+      const response = await fetch(`/images/${name}`, { headers: { "X-Key": key } });
+      if (!response.ok) throw new Error();
+      const address = URL.createObjectURL(await response.blob());
+      // An answer that is still written asks several times
+      if (loaded.has(name)) URL.revokeObjectURL(address);
+      else loaded.set(name, address);
+    } catch {
+      picture.replaceWith(`[image not found: ${name}]`);
+      return;
+    }
+  }
+  picture.src = loaded.get(name);
 }
 
 const RISKS = {
@@ -139,7 +174,13 @@ function show(chat) {
     shown[i] = now;
     element.className = `message ${message.role}`;
     if (message.role === "question") showQuestion(element, message);
-    else if (message.role === "helper") element.innerHTML = markdown.render(message.text);
+    else if (message.role === "helper") {
+      element.innerHTML = markdown.render(message.text);
+      for (const picture of element.querySelectorAll("img")) {
+        if (atEnd) picture.dataset.atEnd = "yes";
+        loadImage(picture);
+      }
+    }
     else element.textContent = message.text;
   });
   setBusy(chat.busy);

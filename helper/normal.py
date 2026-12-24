@@ -9,7 +9,7 @@ terminal, it asks the program that started it, and the user answers.
 import json
 from pathlib import Path
 
-from helper import notes
+from helper import images, notes
 
 # More questions than in the terminal: a message can make another session act,
 # and Claude Code sends it without asking
@@ -20,6 +20,8 @@ def command(notes_folder: Path, chat_id: str, go_on: bool, model: str | None = N
     """The command line of the helper. It stays open, see strict.command.
     Claude may read `notes_folder` without asking, but not write there.
     `go_on` is for a saved chat; otherwise `chat_id` is the id of a new one."""
+    rules = notes.RULES.format(folder=notes_folder)
+    rules += images.RULES.format(folder=images.folder_of(notes_folder))
     return [
         "claude",
         "--print",
@@ -31,7 +33,7 @@ def command(notes_folder: Path, chat_id: str, go_on: bool, model: str | None = N
         "--permission-prompt-tool=stdio",
         f"--settings={json.dumps(SETTINGS)}",
         f"--add-dir={notes_folder}",
-        f"--append-system-prompt={notes.RULES.format(folder=notes_folder)}",
+        f"--append-system-prompt={rules}",
         # These need a menu of their own; without them Claude asks in the chat
         "--disallowedTools=AskUserQuestion,EnterPlanMode,ExitPlanMode",
         *([f"--model={model}"] if model else []),

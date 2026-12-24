@@ -52,6 +52,11 @@ WebP, up to 5 in one question, each up to 3.75 MB and 7 MB together. The chat th
 shows only "[1 image]". The window saves no copy, but Claude Code keeps the image
 in its own part of a saved chat.
 
+Claude can also show images in its answers: PNG, JPEG, GIF or WebP files that it saves
+in the subfolder `images` of the notes. Saving one asks for your permission as usual.
+An image from the web is never loaded by the window, only shown as a link. The files
+stay until you delete them.
+
 ### Permissions
 
 Claude asks before risky actions. What your Claude Code settings allow already
@@ -91,10 +96,11 @@ Claude can read these notes without asking.
 | What | Where |
 | --- | --- |
 | Notes | `~/ai-notes/<name of the project folder>/` |
+| Images in the answers | `~/ai-notes/<name of the project folder>/images/` |
 | Chats, as the window showed them | `~/.local/share/ai-helper/chats/` |
 | Chats, the memory of Claude Code | `~/.claude/projects/` |
 
-Projects with the same folder name share their notes.
+Projects with the same folder name share their notes and images.
 
 ## The locked helper
 
@@ -134,6 +140,7 @@ Chrome window  <->  local web server (Flask)  <->  Claude Code
 | `helper/normal.py`, `helper/strict.py` | How the normal and the locked Claude Code are started |
 | `helper/risk.py` | The colour of a permission card |
 | `helper/notes.py`, `helper/chats.py` | The files of the notes and the saved chats |
+| `helper/images.py` | The images in the answers |
 | `helper/static/` | The page |
 
 Other programs and websites could also send requests to a local server. So it

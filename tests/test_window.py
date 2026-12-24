@@ -8,6 +8,7 @@ import pytest
 
 from helper import normal, running
 from helper.chat import Chat
+from helper.images import MAX_SHOWN
 from helper.window import MAX_IMAGE, create_app, describe
 
 KEY = "the-key"
@@ -182,7 +183,7 @@ def test_no_question(client, question):
 )
 def test_wrong_requests_are_refused(client, change):
     headers = {name: value for name, value in {**GOOD, **change}.items() if value is not None}
-    for path in ("/chat", "/notes", "/chats"):
+    for path in ("/chat", "/notes", "/chats", "/images/x.png"):
         assert client.get(path, headers=headers).status_code == 403
     for path in (
         "/ask",
@@ -339,6 +340,24 @@ def test_notes(client, tmp_path):
     assert client.get("/notes", headers=GOOD).json["notes"] == []
 
 
+def test_images_of_answers(client, tmp_path):
+    folder = tmp_path / "images"
+    folder.mkdir()
+    (folder / "plane.png").write_bytes(PNG)
+    (folder / "page.png").write_text("<html>")
+    (folder / "folder.png").mkdir()
+    (tmp_path / "outside.png").write_bytes(PNG)
+    (folder / "link.png").symlink_to(tmp_path / "outside.png")
+    with (folder / "large.png").open("wb") as file:
+        file.write(PNG)
+        file.truncate(MAX_SHOWN + 1)
+    answer = client.get("/images/plane.png", headers=GOOD)
+    assert (answer.status_code, answer.data, answer.mimetype) == (200, PNG, "image/png")
+    wrong = ["page.png", "folder.png", "link.png", "large.png", "missing.png"]
+    for name in (*wrong, "../outside.png", "..%2Foutside.png", "%2Fetc%2Fpasswd"):
+        assert client.get(f"/images/{name}", headers=GOOD).status_code == 404
+
+
 def test_the_locked_helper_has_no_notes_and_chats(tmp_path):
     client = create_app(KEY, lambda *_: None).test_client()
     chat = client.get("/chat", headers=GOOD).json
@@ -347,6 +366,7 @@ def test_the_locked_helper_has_no_notes_and_chats(tmp_path):
     for path in ("/chats/open", "/chats/delete"):
         assert client.post(path, json={"id": "x"}, headers=GOOD).status_code == 404
     assert client.get("/notes", headers=GOOD).status_code == 404
+    assert client.get("/images/x.png", headers=GOOD).status_code == 404
     answer = client.post("/notes/delete", json={"file": "x.txt"}, headers=GOOD)
     assert answer.status_code == 404
 
@@ -356,5 +376,6 @@ def test_the_normal_helper_asks():
     assert "--add-dir=/notes/project" in command and "--session-id=the-id" in command
     assert "--resume=the-id" in normal.command(Path("/notes/project"), "the-id", True)
     assert any("files in /notes/project." in argument for argument in command)
+    assert any("files in /notes/project/images." in argument for argument in command)
     assert "--permission-mode=manual" in command and "--permission-prompts=host" in command
     assert '--settings={"permissions": {"ask": ["SendMessage"]}}' in command

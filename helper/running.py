@@ -32,8 +32,11 @@ def ask_running(folder: str, path: Path = SOCKET) -> str | None:
             return None
 
 
-def listen(folder: str, open_again: Callable[[str], None], path: Path = SOCKET) -> None:
-    """Calls `open_again` with the wanted folder at each second start. Call it
+def listen(
+    folder: Callable[[], str], open_again: Callable[[str], None], path: Path = SOCKET
+) -> None:
+    """Calls `open_again` with the wanted folder at each second start. `folder`
+    gives the folder of this helper, which can change. Call it
     only with the port in hand: then a socket file that is there is an old one."""
     server = socket.socket(socket.AF_UNIX)
     try:
@@ -47,7 +50,9 @@ def listen(folder: str, open_again: Callable[[str], None], path: Path = SOCKET) 
     threading.Thread(target=_serve, args=(server, folder, open_again), daemon=True).start()
 
 
-def _serve(server: socket.socket, folder: str, open_again: Callable[[str], None]) -> None:
+def _serve(
+    server: socket.socket, folder: Callable[[], str], open_again: Callable[[str], None]
+) -> None:
     while True:
         connection, _ = server.accept()
         with connection:
@@ -55,7 +60,7 @@ def _serve(server: socket.socket, folder: str, open_again: Callable[[str], None]
             try:
                 if wanted := _read(connection):
                     open_again(wanted)
-                    connection.sendall(folder.encode("utf-8", "replace"))
+                    connection.sendall(folder().encode("utf-8", "replace"))
             except OSError:  # the other side has gone, or the browser does not start
                 pass
 

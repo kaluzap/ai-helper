@@ -37,13 +37,23 @@ venv/bin/python -m helper.window ~/some/project
 Claude works in this folder, with its settings, its `CLAUDE.md` and its memory.
 Without a folder it is the current one. Only one helper can run at a time.
 
+- **Another folder:** click the folder name at the top of the window. The list has the
+  folders you opened here and those where you used Claude Code; for any other one,
+  type its path. The chat is saved and a new one begins there, with the memory, the
+  notes and the chats of that folder.
+- **Trust:** the window asks once before it opens a folder that you have not trusted
+  here or in Claude Code. The settings of a folder can hold hooks, commands that
+  Claude Code runs without asking. A folder that you give at the start in the terminal
+  counts as trusted.
+
 - **Closing the window** does not end the helper, and Claude goes on with its work.
   Start the helper again to get the window back, or press Enter in its terminal.
-- **"Quit"** in the window ends the helper, like Ctrl+C in the terminal. Do this
-  before you start it in another folder.
-- **A new project folder:** start `claude` there once in the terminal first. The
-  window does not ask if you trust the folder, and in a test with a new folder its
-  `CLAUDE.md` was not loaded.
+- **"Quit"** in the window ends the helper, like Ctrl+C in the terminal.
+- **Rules that allow actions** in the settings of a folder count only after you have
+  also trusted it in Claude Code itself: start `claude` there once in the terminal.
+  Until then you are asked more often.
+- **Python:** the commands of Claude do not use the `venv` of this program. Write in the
+  `CLAUDE.md` of a project which one to use, e.g. `venv/bin/python`.
 
 ### Images
 
@@ -104,6 +114,7 @@ Claude can read these notes without asking.
 | Notes | `~/ai-notes/<name of the project folder>/` |
 | Images in the answers | `~/ai-notes/<name of the project folder>/images/` |
 | Chats, as the window showed them, with the pasted images | `~/.local/share/ai-helper/chats/` |
+| The folders you opened | `~/.local/share/ai-helper/folders.json` |
 | Chats, the memory of Claude Code | `~/.claude/projects/` |
 
 Projects with the same folder name share their notes and images.
@@ -146,6 +157,7 @@ Chrome window  <->  local web server (Flask)  <->  Claude Code
 | `helper/normal.py`, `helper/strict.py` | How the normal and the locked Claude Code are started |
 | `helper/risk.py` | The colour of a permission card |
 | `helper/notes.py`, `helper/chats.py` | The files of the notes and the saved chats |
+| `helper/folders.py` | The folders to change to, and trust |
 | `helper/images.py` | The images in the answers |
 | `helper/static/` | The page |
 

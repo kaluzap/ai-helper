@@ -29,6 +29,7 @@ const WINDOW_SIZE = [947, 587]; // of a new window: width and height in pixels
 
 let pasted = []; // the images for the next question: the file and its preview
 let shownId = null;
+let folderPath = ""; // where Claude works
 let shown = [];
 let problem = ""; // of the last click, until the next one works
 let busy = false;
@@ -222,7 +223,9 @@ function show(chat) {
   chatName.textContent = chat.title;
   document.title = `${chat.title} – AI helper`;
   folder.textContent = chat.folder.split("/").pop() || chat.folder;
-  folder.title = chat.folder;
+  folder.title = chat.folders ? `${chat.folder}\nClick to work in another folder` : chat.folder;
+  folder.disabled = ended || !chat.folders; // the locked helper has only one
+  folderPath = chat.folder;
   openNotes.hidden = saveNote.hidden = !chat.notes; // the locked helper has none
   saved = chat.saved;
   openChats.hidden = !saved;

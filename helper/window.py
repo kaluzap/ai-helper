@@ -18,6 +18,7 @@ import argparse
 import base64
 import json
 import logging
+import os
 import secrets
 import shutil
 import signal
@@ -25,13 +26,14 @@ import subprocess
 import threading
 import uuid
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from flask import Flask, abort, request
 from werkzeug.serving import make_server
 
 from helper import images as shown_images
-from helper import normal, notes, risk, running, strict
+from helper import folders, normal, notes, risk, running, strict
 from helper.chat import (
     WORKSPACE,
     Chat,
@@ -47,8 +49,6 @@ HOST = "127.0.0.1"
 PORT = 8737
 # Starts Claude Code for the chat with this id; True: goes on with a saved chat
 StartChat = Callable[[str, bool], Chat]
-# The level and the reason for a tool and its input, see helper/risk.py
-Rate = Callable[[str, dict], dict]
 BROWSERS = ("google-chrome", "chromium")  # the first one found is used
 MAX_REQUEST = 1_000_000
 # For a question with images, see also helper/static/window.js
@@ -77,18 +77,29 @@ def describe(tool_input: dict) -> str:
     )
 
 
+@dataclass(frozen=True)
+class Project:
+    """The folder where Claude works, and what belongs to it. Without
+    `notes_folder` there are no notes, without `saved` no saved chats."""
+
+    folder: str
+    start_chat: StartChat
+    notes_folder: Path | None = None
+    saved: SavedChats | None = None
+
+    def rate(self, tool: str, tool_input: dict) -> dict:
+        """The level and the reason for a card, see helper/risk.py."""
+        return risk.rate(tool, tool_input, Path(self.folder), self.notes_folder)
+
+
 class Conversation:
     """A chat and its messages, as the window shows them. A thread reads all
     that Claude Code says, so it goes on when the window is closed."""
 
-    def __init__(
-        self,
-        start_chat: StartChat,
-        rate: Rate,
-        saved: SavedChats | None = None,
-        old_id: str | None = None,
-    ):
-        """`old_id` opens a saved chat. Without `saved` nothing is saved."""
+    def __init__(self, project: Project, old_id: str | None = None):
+        """`old_id` opens a saved chat."""
+        self.project = project
+        saved = project.saved
         self.id = old_id or str(uuid.uuid4())
         self.messages: list[dict]
         self.messages, self.name = saved.load(old_id) if old_id else ([], "")
@@ -96,8 +107,6 @@ class Conversation:
         self._saved = saved
         self._closing = False
         self.busy = False
-        self._start_chat = start_chat
-        self._rate = rate
         self._stopped = False
         self._chat: Chat | None = None
         self._thread: threading.Thread | None = None
@@ -119,7 +128,7 @@ class Conversation:
             return
         try:
             if self._chat is None:
-                self._chat = self._start_chat(self.id, self._old)
+                self._chat = self.project.start_chat(self.id, self._old)
                 self._thread = threading.Thread(target=self._read, daemon=True)
                 self._thread.start()
             self.busy = True
@@ -264,7 +273,7 @@ class Conversation:
         # First known, then shown: a fast click must find it
         message = {"role": "question", "text": text, "id": id_, "state": "open"}
         message["tool"] = request["tool_name"]
-        message["risk"] = self._rate(request["tool_name"], request["input"])
+        message["risk"] = self.project.rate(request["tool_name"], request["input"])
         self._open[id_] = (event, message)
         self.messages.append(message)
 
@@ -295,19 +304,18 @@ def create_app(
     notes_folder: Path | None = None,
     saved: SavedChats | None = None,
     end: Callable[[], None] = lambda: None,
+    open_project: Callable[[Path], Project] | None = None,
 ) -> Flask:
-    """`folder` is where Claude works. Without `notes_folder` there are no notes,
-    without `saved` no saved chats. `end` ends the helper, for "Quit". Give the
-    window a ticket of app.new_ticket()."""
+    """The first four are for the first Project. `end` ends the helper, for "Quit".
+    Without `open_project` the user cannot change the folder. Give the window a
+    ticket of app.new_ticket()."""
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST
     address = f"{HOST}:{port}"
     lock = threading.Lock()  # requests come in several threads
 
-    def rate(tool: str, tool_input: dict) -> dict:
-        return risk.rate(tool, tool_input, Path(folder), notes_folder)
-
-    app.conversation = Conversation(start_chat, rate, saved)
+    # The project belongs to the conversation: both always change together
+    app.conversation = Conversation(Project(folder, start_chat, notes_folder, saved))
     tickets: dict[str, str] = {}  # with the notice for the window
 
     def new_ticket(notice: str = "") -> str:
@@ -362,14 +370,16 @@ def create_app(
     @app.get("/chat")
     def chat():
         conversation = app.conversation
+        project = conversation.project
         # `busy` first: if it is False, the messages are complete
         return {
             "busy": conversation.busy,
-            "folder": folder,
+            "folder": project.folder,
+            "folders": open_project is not None,
             "id": conversation.id,
             "messages": conversation.messages,
-            "notes": notes_folder is not None,
-            "saved": saved is not None,
+            "notes": project.notes_folder is not None,
+            "saved": project.saved is not None,
             "title": title(conversation.messages, conversation.name),
         }
 
@@ -417,15 +427,48 @@ def create_app(
             change_chat()
         return {}
 
-    def change_chat(old_id: str | None = None) -> None:
+    def change_chat(old_id: str | None = None, project: Project | None = None) -> None:
         # First closed, then read: closing saves the last messages
         app.conversation.close()
-        app.conversation = Conversation(start_chat, rate, saved, old_id)
+        app.conversation = Conversation(project or app.conversation.project, old_id)
+
+    @app.get("/folders")
+    def all_folders():
+        if open_project is None:
+            abort(404)
+        return {"folders": folders.recent()}
+
+    @app.post("/folders/open")
+    def open_folder():
+        """Changes the folder. Answers with a `problem`, or with the `folder`
+        and its `warnings` if the user has to trust it first."""
+        if open_project is None:
+            abort(404)
+        body = request.get_json()
+        text = body.get("folder") if isinstance(body, dict) else None
+        if not isinstance(text, str):
+            abort(400)
+        path = folders.find(text)
+        if path is None:
+            return {"problem": "There is no such folder. Write the full path, or begin with ~/"}
+        # `trust` must be exactly true
+        if body.get("trust") is not True and not folders.trusted(path):
+            return {"folder": str(path), "warnings": folders.warnings(path)}
+        with lock:
+            if str(path) != app.conversation.project.folder:
+                try:
+                    project = open_project(path)
+                    folders.add(path)
+                except OSError as error:
+                    return {"problem": f"This folder does not open: {error}"}
+                change_chat(project=project)
+        return {}
 
     def saved_id() -> str:
         """The id in the request, only if it is a saved chat of this project."""
         body = request.get_json()
         id_ = body.get("id") if isinstance(body, dict) else None
+        saved = app.conversation.project.saved
         if saved is None or id_ not in [chat["id"] for chat in saved.all()]:
             abort(404)
         return id_
@@ -442,6 +485,7 @@ def create_app(
 
     @app.get("/chats")
     def chats():
+        saved = app.conversation.project.saved
         if saved is None:
             abort(404)
         return {"chats": saved.all()}
@@ -460,11 +504,12 @@ def create_app(
             id_ = saved_id()
             if id_ == app.conversation.id:
                 change_chat()
-            saved.delete(id_)
+            app.conversation.project.saved.delete(id_)
         return {}
 
     @app.get("/notes")
     def all_notes():
+        notes_folder = app.conversation.project.notes_folder
         if notes_folder is None:
             abort(404)
         return {"folder": str(notes_folder), "notes": notes.read_all(notes_folder)}
@@ -472,6 +517,7 @@ def create_app(
     @app.get("/images/<name>")
     def image(name: str):
         """An image of an answer. The page asks with the key, as for the chat."""
+        notes_folder = app.conversation.project.notes_folder
         found = notes_folder and shown_images.read(shown_images.folder_of(notes_folder), name)
         if not found:
             abort(404)
@@ -491,6 +537,7 @@ def create_app(
     def delete_note():
         body = request.get_json()
         name = body.get("file") if isinstance(body, dict) else None
+        notes_folder = app.conversation.project.notes_folder
         if notes_folder is None or not notes.delete(notes_folder, name):
             abort(404)
         return {}
@@ -513,6 +560,17 @@ def open_window(url: str) -> None:
     )
 
 
+def normal_project(folder: Path) -> Project:
+    """For the normal helper."""
+    notes_folder = notes.folder_of(folder)
+    shown_images.folder_of(notes_folder).mkdir(parents=True, exist_ok=True)
+
+    def start_chat(id_: str, go_on: bool) -> Chat:
+        return Chat(normal.command(notes_folder, id_, go_on), folder)
+
+    return Project(str(folder), start_chat, notes_folder, SavedChats(folder))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="python -m helper.window", description="A chat window with Claude Code."
@@ -527,26 +585,17 @@ def main() -> None:
             parser.error("the locked helper has its own folder")
         folder = WORKSPACE
         folder.mkdir(exist_ok=True)
-        notes_folder = saved = None
-
-        def start_chat(*_) -> Chat:
-            return Chat(strict.command(folder), folder)
-
+        project = Project(f"{folder} (locked)", lambda *_: Chat(strict.command(folder), folder))
     else:
         folder = (args.folder or Path()).resolve()
         if not folder.is_dir():
             parser.error(f"there is no folder {folder}")
-        notes_folder = notes.folder_of(folder)
-        shown_images.folder_of(notes_folder).mkdir(parents=True, exist_ok=True)
-        saved = SavedChats(folder)
-
-        def start_chat(id_: str, go_on: bool) -> Chat:
-            return Chat(normal.command(notes_folder, id_, go_on), folder)
+        normal.leave_own_venv(os.environ)
+        project = normal_project(folder)
 
     logging.getLogger("werkzeug").setLevel(logging.ERROR)  # no line per request
     key = secrets.token_urlsafe(32)
-    shown_folder = f"{folder} (locked)" if args.locked else str(folder)
-    if other := running.ask_running(shown_folder):
+    if other := running.ask_running(project.folder):
         print(f"The helper is already running in {other}. Its window opens again.")
         return
 
@@ -557,7 +606,16 @@ def main() -> None:
         """The same as Ctrl+C in the terminal."""
         signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
 
-    app = create_app(key, start_chat, shown_folder, PORT, notes_folder, saved, end)
+    app = create_app(
+        key,
+        project.start_chat,
+        project.folder,
+        PORT,
+        project.notes_folder,
+        project.saved,
+        end,
+        None if args.locked else normal_project,
+    )
     try:
         server = make_server(HOST, PORT, app, threaded=True)
     except SystemExit:  # the port is in use, werkzeug has said so
@@ -570,16 +628,25 @@ def main() -> None:
     def open_new_window(notice: str = ""):
         open_window(f"http://{HOST}:{PORT}/#{app.new_ticket(notice)}")
 
+    def now_in() -> str:
+        return app.conversation.project.folder
+
     def open_again(wanted: str) -> None:
-        other = f"The helper still works in {shown_folder}. For {wanted}, quit it first."
-        open_new_window("" if wanted == shown_folder else other)
+        how = "quit it first" if args.locked else "click the folder name or quit it first"
+        other = f"The helper still works in {now_in()}. For {wanted}, {how}."
+        open_new_window("" if wanted == now_in() else other)
 
     try:
-        running.listen(shown_folder, open_again)
+        running.listen(now_in, open_again)
     except OSError as error:
         print(f"A second start will not find this helper: {error}")
+    if not args.locked:
+        try:
+            folders.add(folder)
+        except OSError as error:
+            print(f"This folder will not be in the list of folders: {error}")
     open_new_window()
-    print(f"Claude works in {shown_folder}.")
+    print(f"Claude works in {project.folder}.")
     print("The helper is open. Enter: open the window again. Ctrl+C: end.")
     try:
         while True:

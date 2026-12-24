@@ -9,13 +9,14 @@
   <script src="/static/window.js" defer></script>
   <script src="/static/notes.js" defer></script>
   <script src="/static/chats.js" defer></script>
+  <script src="/static/folders.js" defer></script>
 </head>
 <body>
   <header>
     <h1>
       <button id="chat-name" type="button" title="Change the name"></button>
       <input id="new-name" maxlength="80" aria-label="Name of the chat" hidden>
-      <span id="folder"></span>
+      <button id="folder" type="button" disabled></button>
     </h1>
     <nav>
       <button id="save-note" type="button" hidden>Save as note</button>
@@ -49,6 +50,18 @@
   </dialog>
   <dialog id="viewer" aria-label="Image" title="Click to close">
     <button type="button"><img alt="Pasted image"></button>
+  </dialog>
+  <dialog id="folders" aria-label="Folders">
+    <header>
+      <strong>Work in another folder</strong>
+      <button id="close-folders" type="button">Close</button>
+    </header>
+    <form id="folder-form">
+      <input id="folder-path" placeholder="Path of a folder, e.g. ~/projects/planes" aria-label="Path">
+      <button>Open</button>
+    </form>
+    <p id="folders-status" role="status"></p>
+    <div id="folder-list"></div>
   </dialog>
   <dialog id="chats" aria-label="Chats">
     <header>

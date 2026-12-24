@@ -7,6 +7,9 @@ terminal, it asks the program that started it, and the user answers.
 """
 
 import json
+import os
+import sys
+from collections.abc import MutableMapping
 from pathlib import Path
 
 from helper import images, notes
@@ -14,6 +17,19 @@ from helper import images, notes
 # More questions than in the terminal: a message can make another session act,
 # and Claude Code sends it without asking
 SETTINGS = {"permissions": {"ask": ["SendMessage"]}}
+
+
+def leave_own_venv(environ: MutableMapping[str, str], venv: str = sys.prefix) -> None:
+    """Takes the Python environment of this program out of `environ`, if it was
+    activated: else a `pip install` of Claude in another project would go there.
+    Any other active environment stays."""
+    if environ.get("VIRTUAL_ENV") != venv:
+        return
+    del environ["VIRTUAL_ENV"]
+    environ.pop("VIRTUAL_ENV_PROMPT", None)
+    own = os.path.join(venv, "bin")
+    parts = environ.get("PATH", "").split(os.pathsep)
+    environ["PATH"] = os.pathsep.join(part for part in parts if part != own)
 
 
 def command(notes_folder: Path, chat_id: str, go_on: bool, model: str | None = None) -> list[str]:

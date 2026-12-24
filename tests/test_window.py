@@ -189,7 +189,7 @@ def test_no_question(client, question):
 )
 def test_wrong_requests_are_refused(client, change):
     headers = {name: value for name, value in {**GOOD, **change}.items() if value is not None}
-    for path in ("/chat", "/notes", "/chats", "/images/x.png", "/pasted/x"):
+    for path in ("/chat", "/notes", "/chats", "/images/x.png", "/pasted/x", "/folders"):
         assert client.get(path, headers=headers).status_code == 403
     for path in (
         "/ask",
@@ -201,6 +201,7 @@ def test_wrong_requests_are_refused(client, change):
         "/chats/open",
         "/chats/delete",
         "/rename",
+        "/folders/open",
     ):
         answer = client.post(path, json={"question": "x"}, headers=headers)
         assert answer.status_code == 403
@@ -323,7 +324,7 @@ def test_a_second_start_finds_the_first(tmp_path):
     path.touch()  # left by a helper that has ended
     assert running.ask_running("/two", path) is None
     wanted = []
-    running.listen("/one", wanted.append, path)
+    running.listen(lambda: "/one", wanted.append, path)
     assert path.stat().st_mode & 0o777 == 0o600
     assert running.ask_running("/two", path) == "/one"
     assert running.ask_running("/one", path) == "/one"
@@ -368,9 +369,16 @@ def test_the_locked_helper_has_no_notes_and_chats(tmp_path):
     client = create_app(KEY, lambda *_: None).test_client()
     chat = client.get("/chat", headers=GOOD).json
     assert chat["notes"] is False and chat["saved"] is False
-    assert client.get("/chats", headers=GOOD).status_code == 404
-    for path in ("/chats/open", "/chats/delete"):
-        assert client.post(path, json={"id": "x"}, headers=GOOD).status_code == 404
+    assert chat["folders"] is False
+    for path in ("/chats", "/folders"):
+        assert client.get(path, headers=GOOD).status_code == 404
+    for path in ("/chats/open", "/chats/delete", "/folders/open"):
+        assert (
+            client.post(
+                path, json={"id": "x", "folder": "/tmp", "trust": True}, headers=GOOD
+            ).status_code
+            == 404
+        )
     assert client.get("/notes", headers=GOOD).status_code == 404
     assert client.get("/images/x.png", headers=GOOD).status_code == 404
     answer = client.post("/notes/delete", json={"file": "x.txt"}, headers=GOOD)

@@ -135,7 +135,12 @@ def ask_with_images(client, question, *images):
 def test_images(client):
     assert ask_with_images(client, "Look", PNG, b"\xff\xd8\xff rest").status_code == 200
     first, *_, last = finished_chat(client)["messages"]
-    assert first["text"] == "Look\n[2 images]"
+    assert first["text"] == "Look" and len(first["images"]) == 2
+    # Without saved chats, as in the locked helper, they are only in the memory
+    shown = client.get(f"/pasted/{first['images'][0]}", headers=GOOD)
+    assert (shown.status_code, shown.data, shown.mimetype) == (200, PNG, "image/png")
+    client.post("/new", json={}, headers=GOOD)
+    assert client.get(f"/pasted/{first['images'][0]}", headers=GOOD).status_code == 404
     png, jpeg, text = json.loads(last["text"].removeprefix("You said "))
     data = base64.b64encode(PNG).decode()
     assert png["source"] == {"type": "base64", "media_type": "image/png", "data": data}
@@ -146,7 +151,8 @@ def test_images(client):
 def test_a_large_image_without_text(client):
     assert ask_with_images(client, "", PNG.ljust(MAX_IMAGE)).status_code == 200
     first, *_, last = finished_chat(client)["messages"]
-    assert first["text"] == "[1 image]"
+    assert first["text"] == "" and len(first["images"]) == 1
+    assert client.get("/chat", headers=GOOD).json["title"] == "Image"
     assert len(json.loads(last["text"].removeprefix("You said "))) == 1
 
 
@@ -183,7 +189,7 @@ def test_no_question(client, question):
 )
 def test_wrong_requests_are_refused(client, change):
     headers = {name: value for name, value in {**GOOD, **change}.items() if value is not None}
-    for path in ("/chat", "/notes", "/chats", "/images/x.png"):
+    for path in ("/chat", "/notes", "/chats", "/images/x.png", "/pasted/x"):
         assert client.get(path, headers=headers).status_code == 403
     for path in (
         "/ask",

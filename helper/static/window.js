@@ -18,6 +18,7 @@ const saveNote = document.getElementById("save-note");
 const openNotes = document.getElementById("open-notes");
 const openChats = document.getElementById("open-chats");
 const quit = document.getElementById("quit");
+const viewer = document.getElementById("viewer");
 
 // The same limits as in helper/window.py
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -83,30 +84,53 @@ async function call(path, body) {
   return response.json();
 }
 
-const loaded = new Map(); // the images of the answers: the name and the blob: address
+const loaded = new Map(); // the images of this chat: the path and the blob: address
 
 // An <img> cannot send the key, so the page gets the file and shows it as a blob
-async function loadImage(picture) {
-  const name = picture.dataset.file;
+async function loadImage(picture, path) {
   picture.title = picture.alt;
   picture.addEventListener("load", () => {
     if (picture.dataset.atEnd) list.scrollTop = list.scrollHeight;
   });
-  if (!loaded.has(name)) {
+  if (!loaded.has(path)) {
     try {
-      const response = await fetch(`/images/${name}`, { headers: { "X-Key": key } });
+      const response = await fetch(path, { headers: { "X-Key": key } });
       if (!response.ok) throw new Error();
       const address = URL.createObjectURL(await response.blob());
       // An answer that is still written asks several times
-      if (loaded.has(name)) URL.revokeObjectURL(address);
-      else loaded.set(name, address);
+      if (loaded.has(path)) URL.revokeObjectURL(address);
+      else loaded.set(path, address);
     } catch {
-      picture.replaceWith(`[image not found: ${name}]`);
+      picture.replaceWith(`[image not found: ${path.split("/").pop()}]`);
       return;
     }
   }
-  picture.src = loaded.get(name);
+  picture.src = loaded.get(path);
 }
+
+// The images that the user has pasted, small. A click shows one large
+function showPasted(element, names, atEnd) {
+  const row = document.createElement("div");
+  row.className = "pasted";
+  for (const name of names) {
+    const picture = document.createElement("img");
+    picture.alt = "Pasted image";
+    if (atEnd) picture.dataset.atEnd = "yes";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.append(picture);
+    button.addEventListener("click", () => {
+      if (!picture.src) return;
+      viewer.querySelector("img").src = picture.src;
+      viewer.showModal();
+    });
+    row.append(button);
+    loadImage(picture, `/pasted/${name}`);
+  }
+  element.append(row);
+}
+
+viewer.addEventListener("click", () => viewer.close());
 
 const RISKS = {
   file: "Changes or reads a file",
@@ -168,6 +192,8 @@ function show(chat) {
     list.replaceChildren();
     shown = [];
     shownId = chat.id;
+    loaded.forEach((address) => URL.revokeObjectURL(address));
+    loaded.clear();
   }
   chat.messages.forEach((message, i) => {
     let element = list.children[i];
@@ -184,10 +210,13 @@ function show(chat) {
       element.innerHTML = markdown.render(message.text);
       for (const picture of element.querySelectorAll("img")) {
         if (atEnd) picture.dataset.atEnd = "yes";
-        loadImage(picture);
+        loadImage(picture, `/images/${picture.dataset.file}`);
       }
     }
-    else element.textContent = message.text;
+    else {
+      element.textContent = message.text;
+      if (message.images) showPasted(element, message.images, atEnd);
+    }
   });
   setBusy(chat.busy);
   chatName.textContent = chat.title;

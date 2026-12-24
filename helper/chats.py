@@ -1,5 +1,6 @@
 """
-The saved chats: what the window showed, one JSON file for each chat.
+The saved chats: what the window showed, one JSON file for each chat, and a folder
+with the same name for the images that the user has pasted.
 
 Claude Code keeps its own part, the memory of the chat, under the same id in
 ~/.claude, as for a chat in the terminal. It deletes that part when the chat was
@@ -13,6 +14,8 @@ import shutil
 import threading
 from datetime import datetime
 from pathlib import Path
+
+from helper import images
 
 ROOT = Path.home() / ".local/share/ai-helper/chats"
 
@@ -69,6 +72,18 @@ class SavedChats:
                 message["state"] = "Not needed any more"
         return chat["messages"], chat.get("name", "")
 
+    def save_image(self, id_: str, name: str, content: bytes) -> None:
+        """Only for a chat that is saved: delete() then also finds the image."""
+        folder = ROOT / id_
+        folder.mkdir(exist_ok=True, mode=0o700)
+        file = folder / name
+        file.touch(mode=0o600)
+        file.write_bytes(content)
+
+    def image(self, id_: str, name: str) -> tuple[bytes, str] | None:
+        """The content and the type, None if there is no such image."""
+        return images.read(ROOT / id_, name)
+
     def can_continue(self, id_: str) -> bool:
         """Whether Claude Code still has its part."""
         return any(claude_folder().glob(f"projects/*/{id_}.jsonl"))
@@ -84,6 +99,8 @@ class SavedChats:
                 shutil.rmtree(path)
             else:
                 path.unlink()
+        if (ROOT / id_).is_dir():
+            shutil.rmtree(ROOT / id_)
         (ROOT / f"{id_}.json").unlink()
         return True
 
@@ -115,5 +132,6 @@ def one_line(text: str) -> str:
 
 def title(messages: list[dict], name: str) -> str:
     """The name of the user, or else the first question."""
-    first = next((message["text"] for message in messages if message["role"] == "you"), "")
-    return name or one_line(first) or "New chat"
+    first = next((message for message in messages if message["role"] == "you"), {"text": ""})
+    only_images = "Image" if first.get("images") else ""
+    return name or one_line(first["text"]) or only_images or "New chat"

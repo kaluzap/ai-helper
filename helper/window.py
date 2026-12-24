@@ -56,8 +56,8 @@ MAX_QUESTION = 10_000_000
 MAX_IMAGES = 5
 MAX_IMAGE = 3_750_000  # bytes of the file
 # The page may load only its own files, and no other page may show it. blob: is
-# an image that the user has pasted or that the page got from /images, never one
-# from the web
+# an image that the user has pasted or that the page got from this server, never
+# one from the web
 PAGE_RULES = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
     "img-src blob:; "
@@ -104,13 +104,16 @@ class Conversation:
         self._tools: dict[str, dict] = {}  # the message of each tool call
         # The questions without an answer: the event and the message of each
         self._open: dict[str, tuple[dict, dict]] = {}
+        # Pasted images that are not saved (yet): the name and the content
+        self._images: dict[str, bytes] = {}
         self._turn_start: int | None = None  # the first message of this answer
 
     def ask(self, question: str, images: Sequence[bytes] = ()) -> None:
         """Sends a question; `busy` is True until the answer is complete. The
-        messages only count the images: the page often fetches all of them."""
-        count = f"[{len(images)} image{'s' if len(images) > 1 else ''}]" if images else ""
-        self._add("you", "\n".join(filter(None, [question, count])))
+        messages only name the images: the page often fetches all of them."""
+        new = {uuid.uuid4().hex: image for image in images}
+        self._images |= new
+        self._add("you", question, **({"images": list(new)} if new else {}))
         if self._chat is None and self._old and not self._saved.can_continue(self.id):
             self._add("error", "Claude Code no longer has this chat. Please start a new one.")
             return
@@ -142,6 +145,13 @@ class Conversation:
         except ChatEnded:
             pass  # the thread shows it
         return True
+
+    def image(self, name: str) -> tuple[bytes, str] | None:
+        """The content and the type of an image that the user has pasted."""
+        # First here, then the file: _save() writes it before it goes from here
+        if content := self._images.get(name):
+            return content, image_type(content)
+        return self._saved.image(self.id, name) if self._saved else None
 
     def rename(self, name: str) -> None:
         """'' goes back to the first question as the name."""
@@ -179,6 +189,10 @@ class Conversation:
             return
         try:
             self._saved.save(self.id, self.messages, self.name)
+            # After the chat: no image without a chat, nobody could delete it
+            for name, content in list(self._images.items()):
+                self._saved.save_image(self.id, name, content)
+                self._images.pop(name, None)
         except OSError as error:
             self._add("error", f"The chat was not saved: {error}")
 
@@ -459,6 +473,15 @@ def create_app(
     def image(name: str):
         """An image of an answer. The page asks with the key, as for the chat."""
         found = notes_folder and shown_images.read(shown_images.folder_of(notes_folder), name)
+        if not found:
+            abort(404)
+        content, kind = found
+        return app.response_class(content, mimetype=kind)
+
+    @app.get("/pasted/<name>")
+    def pasted(name: str):
+        """An image that the user has pasted, only of the open chat."""
+        found = app.conversation.image(name)
         if not found:
             abort(404)
         content, kind = found

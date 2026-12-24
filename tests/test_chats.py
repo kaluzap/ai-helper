@@ -1,3 +1,4 @@
+import base64
 import json
 import sys
 import time
@@ -170,3 +171,59 @@ def test_a_chat_saved_before_there_were_names(claude):
     del chat["name"]
     file.write_text(json.dumps(chat))
     assert saved.all()[0]["title"] == "one" and saved.load("a")[1] == ""
+
+
+PNG = b"\x89PNG\r\n\x1a\n the rest"
+
+
+def ask_with_image(client):
+    data = [base64.b64encode(PNG).decode()]
+    assert post(client, "/ask", question="look", images=data) == 200
+    for _ in range(100):
+        if not chat(client)["busy"]:
+            return chat(client)
+        time.sleep(0.05)
+    raise AssertionError("still busy")
+
+
+def test_pasted_images_are_saved_and_deleted_with_the_chat(client):
+    first = ask_with_image(client)
+    (name,) = first["messages"][0]["images"]
+    folder = chats.ROOT / first["id"]
+    assert (folder / name).read_bytes() == PNG
+    assert (folder.stat().st_mode | (folder / name).stat().st_mode) & 0o077 == 0
+
+    def shown(name):
+        return client.get(f"/pasted/{name}", headers=GOOD).status_code
+
+    assert shown(name) == 200
+    post(client, "/new")
+    assert shown(name) == 404  # only the images of the open chat
+    post(client, "/chats/open", id=first["id"])
+    assert chat(client)["messages"][0]["images"] == [name] and shown(name) == 200
+    for wrong in ("x", f"..%2F{first['id']}.json", f"../{first['id']}.json"):
+        assert shown(wrong) == 404
+    assert post(client, "/chats/delete", id=first["id"]) == 200
+    assert list(chats.ROOT.iterdir()) == [] and shown(name) == 404
+
+
+def test_no_image_without_a_saved_chat(claude):
+    def start_chat(*_):
+        raise OSError("no Claude Code")
+
+    client = create_app("key", start_chat, saved=SavedChats(Path("/work/bread"))).test_client()
+    messages = ask_with_image(client)["messages"]
+    assert messages[-1]["role"] == "error" and not chats.ROOT.exists()
+    name = messages[0]["images"][0]
+    assert client.get(f"/pasted/{name}", headers=GOOD).status_code == 200
+
+
+def test_an_image_that_cannot_be_saved_is_still_shown(client, monkeypatch):
+    def save_image(*_):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(SavedChats, "save_image", save_image)
+    messages = ask_with_image(client)["messages"]
+    assert any("disk full" in message["text"] for message in messages)
+    name = messages[0]["images"][0]
+    assert client.get(f"/pasted/{name}", headers=GOOD).status_code == 200

@@ -48,9 +48,10 @@ Without a folder it is the current one. Only one helper can run at a time.
 ### Images
 
 Ctrl+V in the question box adds an image from the clipboard: PNG, JPEG, GIF or
-WebP, up to 5 in one question, each up to 3.75 MB and 7 MB together. The chat then
-shows only "[1 image]". The window saves no copy, but Claude Code keeps the image
-in its own part of a saved chat.
+WebP, up to 5 in one question, each up to 3.75 MB and 7 MB together. The chat
+shows them small, a click makes one larger. They are saved with the chat until you
+delete it; Claude Code also keeps them in its own part. Chats from before this was
+built show only "[1 image]".
 
 Claude can also show images in its answers: PNG, JPEG, GIF or WebP files that it saves
 in the subfolder `images` of the notes. Saving one asks for your permission as usual.
@@ -87,7 +88,7 @@ question; click the name at the top of the window to change it.
 
 Claude Code deletes its own part of a chat when it was not used for 30 days (its
 setting `cleanupPeriodDays`). Such a chat can be read, but not continued. "Delete"
-erases a chat completely.
+erases a chat completely, also its pasted images.
 
 ### Notes
 
@@ -102,7 +103,7 @@ Claude can read these notes without asking.
 | --- | --- |
 | Notes | `~/ai-notes/<name of the project folder>/` |
 | Images in the answers | `~/ai-notes/<name of the project folder>/images/` |
-| Chats, as the window showed them | `~/.local/share/ai-helper/chats/` |
+| Chats, as the window showed them, with the pasted images | `~/.local/share/ai-helper/chats/` |
 | Chats, the memory of Claude Code | `~/.claude/projects/` |
 
 Projects with the same folder name share their notes and images.

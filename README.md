@@ -1,5 +1,7 @@
 # ai-helper
 
+[![Tests](https://github.com/kaluzap/ai-helper/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/kaluzap/ai-helper/actions/workflows/tests.yml)
+
 A chat window for [Claude Code](https://code.claude.com/docs) on Linux. It can do
 the same work as Claude Code in the terminal, and shows you every action that
 needs your permission before it happens.
@@ -182,6 +184,9 @@ venv/bin/pre-commit install            # black, on every commit
 venv/bin/pytest                        # unit tests, without Claude
 venv/bin/python -m helper.lock_test    # the locks, with a real Claude (uses your plan)
 ```
+
+GitHub Actions runs the unit tests and the format check on every push to `main` and
+every pull request, but not the lock test, which needs a signed-in Claude.
 
 The lock test tells the locked helper to do forbidden things with dummy files and
 checks that each one fails. Run it after every change of `helper/strict.py` or

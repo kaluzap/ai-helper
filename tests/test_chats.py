@@ -227,3 +227,11 @@ def test_an_image_that_cannot_be_saved_is_still_shown(client, monkeypatch):
     assert any("disk full" in message["text"] for message in messages)
     name = messages[0]["images"][0]
     assert client.get(f"/pasted/{name}", headers=GOOD).status_code == 200
+
+
+def test_half_a_character_is_saved(client):
+    ask(client, "half \ud83d one")
+    assert chat(client)["messages"][0]["text"] == "half \ud83d one"
+    post(client, "/new")
+    saved = client.get("/chats", headers=GOOD).json["chats"]
+    assert [entry["title"] for entry in saved] == ["half \ud83d one"]

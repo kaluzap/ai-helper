@@ -110,7 +110,9 @@ class SavedChats:
         # First complete, then in its place: never half a file
         new = ROOT / f"{chat['id']}.new"
         new.touch(mode=0o600)
-        new.write_text(json.dumps(chat, ensure_ascii=False), encoding="utf-8")
+        # backslashreplace: half a character (\ud83d) stays as its code, as JSON has it
+        text = json.dumps(chat, ensure_ascii=False)
+        new.write_text(text, encoding="utf-8", errors="backslashreplace")
         new.replace(ROOT / f"{chat['id']}.json")
 
     def _read_all(self) -> dict[str, dict]:

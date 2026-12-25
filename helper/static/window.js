@@ -272,7 +272,8 @@ form.addEventListener("submit", async (event) => {
   const data = await Promise.all(sent.map(({ file }) => base64(file)));
   // If it fails, the question stays in the box
   if (!(await act("/ask", { question: text, images: data }))) return;
-  question.value = "";
+  // What was typed in the meantime stays
+  if (question.value.startsWith(text)) question.value = question.value.slice(text.length);
   sent.forEach(removeImage);
   list.scrollTop = list.scrollHeight;
 });
@@ -301,10 +302,10 @@ function imageProblem(file) {
   return all > MAX_ALL_IMAGES ? "The images are too large together (more than 7 MB)." : "";
 }
 
+// Gives the problem, "" if the image was added
 function addImage(file) {
-  problem = imageProblem(file);
-  statusLine.textContent = problem;
-  if (problem) return;
+  const why = imageProblem(file);
+  if (why) return why;
   const picture = document.createElement("img");
   picture.src = URL.createObjectURL(file);
   picture.alt = "Pasted image";
@@ -321,6 +322,7 @@ function addImage(file) {
   });
   pasted.push(image);
   images.append(preview);
+  return "";
 }
 
 question.addEventListener("paste", (event) => {
@@ -328,7 +330,9 @@ question.addEventListener("paste", (event) => {
   const files = [...event.clipboardData.files];
   if (!files.length || event.clipboardData.getData("text/plain")) return;
   event.preventDefault();
-  files.forEach(addImage);
+  // All are tried; the first problem is shown
+  problem = files.map(addImage).find(Boolean) ?? "";
+  statusLine.textContent = problem;
 });
 
 question.addEventListener("keydown", (event) => {

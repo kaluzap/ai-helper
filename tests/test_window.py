@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from helper import normal, running
+from helper import normal, notes, running, window
 from helper.chat import Chat
 from helper.images import MAX_SHOWN
 from helper.window import MAX_IMAGE, create_app, describe
@@ -29,6 +29,9 @@ for line in sys.stdin:
         question = json.dumps(question)
     if question == "crash":
         sys.exit("it broke")
+    if question == "strange":
+        send(type="assistant", message={"content": [{"type": "tool_use"}]})
+        time.sleep(60)
     if question == "wait":
         piece("Once upon")
         assert json.loads(sys.stdin.readline())["request"] == {"subtype": "interrupt"}
@@ -122,6 +125,36 @@ def test_a_crash_is_shown(client):
     ask(client, "crash")
     last = finished_chat(client)["messages"][-1]
     assert last["role"] == "error" and "it broke" in last["text"]
+
+
+def test_an_event_that_is_not_understood_ends_the_chat(client):
+    ask(client, "strange")
+    last = finished_chat(client)["messages"][-1]
+    assert last["role"] == "error" and "does not understand" in last["text"]
+    assert ask(client, "hello") == 200
+    last = finished_chat(client)["messages"][-1]
+    assert last["role"] == "error" and "has ended" in last["text"]
+    client.post("/new", json={}, headers=GOOD)
+    ask(client, "hello")
+    assert finished_chat(client)["messages"][-1]["text"] == "You said hello"
+
+
+def test_claude_code_that_does_not_start():
+    def start_chat(*_):
+        raise FileNotFoundError("claude")
+
+    client = create_app(KEY, start_chat).test_client()
+    for _ in range(2):
+        assert ask(client, "hello") == 200
+        assert "does not start" in finished_chat(client)["messages"][-1]["text"]
+
+
+def test_a_second_start_makes_no_folders(tmp_path, monkeypatch):
+    monkeypatch.setattr(notes, "ROOT", tmp_path / "ai-notes")
+    monkeypatch.setattr(running, "ask_running", lambda folder: "/one")
+    monkeypatch.setattr(sys, "argv", ["window", str(tmp_path)])
+    window.main()
+    assert not (tmp_path / "ai-notes").exists()
 
 
 PNG = b"\x89PNG\r\n\x1a\n the rest"

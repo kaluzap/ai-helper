@@ -126,16 +126,18 @@ class Conversation:
         if self._chat is None and self._old and not self._saved.can_continue(self.id):
             self._add("error", "Claude Code no longer has this chat. Please start a new one.")
             return
+        # Before the thread starts: it sets `busy` to False at the end
+        self.busy = True
+        self._stopped = False
         try:
             if self._chat is None:
                 self._chat = self.project.start_chat(self.id, self._old)
                 self._thread = threading.Thread(target=self._read, daemon=True)
                 self._thread.start()
-            self.busy = True
-            self._stopped = False
             self._save()
             self._chat.send(question, images)
         except OSError as error:
+            self.busy = False
             self._add("error", f"Claude Code does not start: {error}")
         except ChatEnded:
             self.busy = False
@@ -212,6 +214,14 @@ class Conversation:
         except ChatEnded as error:
             if not self._closing:
                 self._add("error", f"The helper has ended, please start a new chat. {error}")
+        except Exception as error:  # e.g. a new version of Claude Code writes another format
+            # Without this thread nobody reads the answers: end it, and say so
+            self._chat.kill()
+            self._add(
+                "error",
+                "The helper does not understand Claude Code and has ended this chat, please "
+                f"start a new one. {type(error).__name__}: {error}",
+            )
         finally:
             for id_ in list(self._open):
                 self._cancel(id_)
@@ -583,21 +593,26 @@ def main() -> None:
     if args.locked:
         if args.folder:
             parser.error("the locked helper has its own folder")
-        folder = WORKSPACE
-        folder.mkdir(exist_ok=True)
-        project = Project(f"{folder} (locked)", lambda *_: Chat(strict.command(folder), folder))
+        folder, name = WORKSPACE, f"{WORKSPACE} (locked)"
     else:
         folder = (args.folder or Path()).resolve()
         if not folder.is_dir():
             parser.error(f"there is no folder {folder}")
+        name = str(folder)
+
+    # Before anything is made for this folder
+    if other := running.ask_running(name):
+        print(f"The helper is already running in {other}. Its window opens again.")
+        return
+    if args.locked:
+        folder.mkdir(exist_ok=True)
+        project = Project(name, lambda *_: Chat(strict.command(folder), folder))
+    else:
         normal.leave_own_venv(os.environ)
         project = normal_project(folder)
 
     logging.getLogger("werkzeug").setLevel(logging.ERROR)  # no line per request
     key = secrets.token_urlsafe(32)
-    if other := running.ask_running(project.folder):
-        print(f"The helper is already running in {other}. Its window opens again.")
-        return
 
     # Also when the program that started the helper ignores Ctrl+C
     signal.signal(signal.SIGINT, signal.default_int_handler)

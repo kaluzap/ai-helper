@@ -6,6 +6,8 @@ A chat window for [Claude Code](https://code.claude.com/docs) on Linux. It can d
 the same work as Claude Code in the terminal, and shows you every action that
 needs your permission before it happens.
 
+![The chat window: a permission card for a download, and the image in the answer](docs/example01.png)
+
 - **Chat** with Markdown, tables and code, and a button to stop an answer
 - **Images**: paste a screenshot into the question with Ctrl+V
 - **Permission cards**: you see exactly what Claude wants to do, then "Allow" or
@@ -196,4 +198,5 @@ checks that each one fails. Run it after every change of `helper/strict.py` or
 
 [MIT](LICENSE). The copy of [markdown-it](https://github.com/markdown-it/markdown-it)
 15.2.1 in `helper/static/` is also under MIT, with
-[its own license file](helper/static/markdown-it.LICENSE.txt).
+[its own license file](helper/static/markdown-it.LICENSE.txt). The penguin Tux in the
+screenshot was made by Larry Ewing with The GIMP.

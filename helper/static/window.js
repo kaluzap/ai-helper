@@ -221,9 +221,10 @@ function show(chat) {
   });
   setBusy(chat.busy);
   chatName.textContent = chat.title;
+  chatName.title = `${chat.title}\nClick to change the name`;
   document.title = `${chat.title} – AI helper`;
   folder.textContent = chat.folder.split("/").pop() || chat.folder;
-  folder.title = chat.folders ? `${chat.folder}\nClick to work in another folder` : chat.folder;
+  folder.title = chat.folders ? `${chat.folder}\nClick to work in another project` : chat.folder;
   folder.disabled = ended || !chat.folders; // the locked helper has only one
   folderPath = chat.folder;
   openNotes.hidden = saveNote.hidden = !chat.notes; // the locked helper has none

@@ -37,7 +37,7 @@ venv/bin/python -m helper.window ~/some/project
 Claude works in this folder, with its settings, its `CLAUDE.md` and its memory.
 Without a folder it is the current one. Only one helper can run at a time.
 
-- **Another folder:** click the folder name at the top of the window. The list has the
+- **Another project:** click the project name at the top of the window. The list has the
   folders you opened here and those where you used Claude Code; for any other one,
   type its path. The chat is saved and a new one begins there, with the memory, the
   notes and the chats of that folder.

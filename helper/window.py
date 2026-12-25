@@ -632,7 +632,7 @@ def main() -> None:
         return app.conversation.project.folder
 
     def open_again(wanted: str) -> None:
-        how = "quit it first" if args.locked else "click the folder name or quit it first"
+        how = "quit it first" if args.locked else "click the project name or quit it first"
         other = f"The helper still works in {now_in()}. For {wanted}, {how}."
         open_new_window("" if wanted == now_in() else other)
 

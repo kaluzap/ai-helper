@@ -37,16 +37,16 @@ header {
 
 nav { display: flex; flex-shrink: 0; gap: 8px; }
 
-h1 { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; margin: 0;
-  font-size: 15px; }
-#chat-name { overflow: hidden; padding: 4px 8px; background: none; border-color: transparent;
-  font-weight: bold; text-overflow: ellipsis; white-space: nowrap; }
-#chat-name:hover { border-color: var(--button-over); }
-#new-name { flex: 1; min-width: 0; margin-right: 8px; padding: 4px 8px; border: 1px solid var(--line);
+header h1 { display: grid; flex: 1; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  column-gap: 4px; min-width: 0; margin: 0 12px 0 0; font-size: 15px; }
+header h1 span { color: var(--quiet); font-size: 12px; font-weight: normal; }
+#chat-name, #folder { justify-self: start; max-width: 100%; overflow: hidden; padding: 2px 8px;
+  background: none; border-color: transparent; text-overflow: ellipsis; white-space: nowrap; }
+#chat-name { font-weight: bold; }
+#chat-name:hover, #folder:hover:enabled { border-color: var(--button-over); }
+#new-name { min-width: 0; padding: 2px 8px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--back); color: inherit; font: inherit; }
-#folder { flex-shrink: 0; margin-right: 12px; padding: 4px 8px; background: none;
-  color: var(--quiet); font-weight: normal; }
-#folder:hover:enabled { border-color: var(--button-over); }
+#folder { font-weight: normal; }
 #folder:disabled { opacity: 1; }
 
 main { flex: 1; overflow-y: auto; padding: 16px; }

@@ -14,8 +14,10 @@
 <body>
   <header>
     <h1>
-      <button id="chat-name" type="button" title="Change the name"></button>
+      <span>Chat</span>
+      <button id="chat-name" type="button"></button>
       <input id="new-name" maxlength="80" aria-label="Name of the chat" hidden>
+      <span>Project</span>
       <button id="folder" type="button" disabled></button>
     </h1>
     <nav>
@@ -51,9 +53,9 @@
   <dialog id="viewer" aria-label="Image" title="Click to close">
     <button type="button"><img alt="Pasted image"></button>
   </dialog>
-  <dialog id="folders" aria-label="Folders">
+  <dialog id="folders" aria-label="Projects">
     <header>
-      <strong>Work in another folder</strong>
+      <strong>Work in another project</strong>
       <button id="close-folders" type="button">Close</button>
     </header>
     <form id="folder-form">

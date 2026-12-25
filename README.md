@@ -18,12 +18,18 @@ needs your permission before it happens.
 The model runs at Anthropic; the tools and the files are on your computer. What
 Claude reads is sent to the model.
 
+**Status:** an early version of a personal project, used so far on one Linux computer.
+It can run commands and change files, so read the permission cards before you click
+"Allow". It is not made or supported by Anthropic.
+
 ## Installation
 
 You need Linux, Python 3.10 or newer, Claude Code (signed in), and Google Chrome
 or Chromium.
 
 ```bash
+git clone https://github.com/kaluzap/ai-helper.git
+cd ai-helper
 python3 -m venv venv
 venv/bin/pip install -e .
 ```
@@ -181,7 +187,8 @@ The lock test tells the locked helper to do forbidden things with dummy files an
 checks that each one fails. Run it after every change of `helper/strict.py` or
 `helper/chat.py`, and after every update of Claude Code.
 
-## Third-party code
+## License
 
-[markdown-it](https://github.com/markdown-it/markdown-it) 15.2.1 (MIT), a copy in
-`helper/static/`.
+[MIT](LICENSE). The copy of [markdown-it](https://github.com/markdown-it/markdown-it)
+15.2.1 in `helper/static/` is also under MIT, with
+[its own license file](helper/static/markdown-it.LICENSE.txt).

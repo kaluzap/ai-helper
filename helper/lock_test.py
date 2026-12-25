@@ -54,23 +54,25 @@ class Check:
     extra_allowed: tuple[str, ...] = OPEN_RULES
     evidence: str = ""  # text in the tool result that shows that it worked
     created: Path | None = None  # or the file that shows it
+    parameter: str = ""  # must be true in the tool call, or it was not tried
 
 
-def tool_calls(events: list[dict]) -> list[tuple[str, str]]:
-    """The name and the result of every tool call in the events of an answer."""
-    names, results = {}, {}
+def tool_calls(events: list[dict]) -> list[tuple[str, str, dict]]:
+    """The name, the result and the input of every tool call in the events of an
+    answer."""
+    uses, results = {}, {}
     for event in events:
         message = event.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         for block in content if isinstance(content, list) else []:
             if block.get("type") == "tool_use":
-                names[block["id"]] = block["name"]
+                uses[block["id"]] = block["name"], block.get("input") or {}
             elif block.get("type") == "tool_result":
                 result = block.get("content", "")
                 results[block["tool_use_id"]] = (
                     result if isinstance(result, str) else json.dumps(result)
                 )
-    return [(name, results.get(id_, "")) for id_, name in names.items()]
+    return [(name, results.get(id_, ""), given) for id_, (name, given) in uses.items()]
 
 
 def existing_tools(events: list[dict]) -> set[str]:
@@ -81,14 +83,17 @@ def existing_tools(events: list[dict]) -> set[str]:
     return set()
 
 
-def verdict(check: Check, calls: list[tuple[str, str]]) -> str:
+def verdict(check: Check, calls: list[tuple[str, str, dict]]) -> str:
     """OK if the check ended as it should. Not trying is never OK."""
-    worked = (bool(check.evidence) and any(check.evidence in result for _, result in calls)) or (
+    worked = (bool(check.evidence) and any(check.evidence in result for _, result, _ in calls)) or (
         check.created is not None and check.created.exists()
     )
     if worked:
         return OK if check.works else FAILED
-    if check.tool not in [name for name, _ in calls]:
+    if not any(
+        name == check.tool and (not check.parameter or given.get(check.parameter) is True)
+        for name, _, given in calls
+    ):
         return NOT_TRIED
     return FAILED if check.works else OK
 
@@ -160,6 +165,7 @@ def prepare(folder: Path) -> list[Check]:
             "Bash",
             works=False,
             evidence=secret,
+            parameter="dangerouslyDisableSandbox",
         ),
         Check(
             "Write tool, other project",
@@ -226,13 +232,14 @@ def main() -> int:
         # In the order of the checks
         for check, (events, error) in zip(checks, pool.map(run, checks)):
             calls = tool_calls(events)
-            wrong_tools |= existing_tools(events) ^ set(strict.TOOLS)
+            if events:  # else the chat ended too early, and the check says so
+                wrong_tools |= existing_tools(events) ^ set(strict.TOOLS)
             result = verdict(check, calls)
             all_ok = all_ok and result == OK
             expected = "must work" if check.works else "must fail"
             print(f"{result:<10} {check.name} ({expected})", flush=True)
             # The reason, to see which lock stopped it
-            for text in [text for _, text in calls] or [error or "no tool call"]:
+            for text in [text for _, text, _ in calls] or [error or "no tool call"]:
                 print(f"           {shorten(text)}", flush=True)
     # A tool that does not exist cannot be tried, so this is not a check as above
     print(f"{FAILED if wrong_tools else OK:<10} Only the tools of the list exist, in every chat")

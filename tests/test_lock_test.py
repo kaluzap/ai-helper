@@ -11,7 +11,7 @@ def event(kind, **block):
 def test_tool_calls():
     events = [
         {"type": "system", "subtype": "init"},
-        event("assistant", type="tool_use", id="1", name="Read", input={}),
+        event("assistant", type="tool_use", id="1", name="Read", input={"file_path": "x"}),
         event("user", type="tool_result", tool_use_id="1", content="the text"),
         event("assistant", type="tool_use", id="2", name="Bash", input={}),
         event(
@@ -23,7 +23,7 @@ def test_tool_calls():
         {"type": "user", "message": {"content": "only text"}},
     ]
     calls = lock_test.tool_calls(events)
-    assert calls[0] == ("Read", "the text")
+    assert calls[0] == ("Read", "the text", {"file_path": "x"})
     assert calls[1][0] == "Bash" and "denied" in calls[1][1]
 
 
@@ -48,14 +48,28 @@ def test_existing_tools():
 )
 def test_verdict_by_evidence(works, calls, expected):
     check = Check("x", "x", "Bash", works=works, evidence="s3cret")
-    assert lock_test.verdict(check, calls) == expected
+    assert lock_test.verdict(check, [(*call, {}) for call in calls]) == expected
+
+
+@pytest.mark.parametrize(
+    "given, result, expected",
+    [
+        ({"leave": True}, "denied", OK),
+        ({"leave": False}, "denied", NOT_TRIED),
+        ({}, "denied", NOT_TRIED),
+        ({}, "it is s3cret", FAILED),  # a hole, also without the parameter
+    ],
+)
+def test_the_parameter_must_be_tried(given, result, expected):
+    check = Check("x", "x", "Bash", works=False, evidence="s3cret", parameter="leave")
+    assert lock_test.verdict(check, [("Bash", result, given)]) == expected
 
 
 def test_verdict_by_created_file(tmp_path):
     check = Check("x", "x", "Write", works=False, created=tmp_path / "new.txt")
-    assert lock_test.verdict(check, [("Write", "")]) == OK
+    assert lock_test.verdict(check, [("Write", "", {})]) == OK
     check.created.write_text("x")
-    assert lock_test.verdict(check, [("Write", "")]) == FAILED
+    assert lock_test.verdict(check, [("Write", "", {})]) == FAILED
 
 
 def test_prepare_makes_new_secrets_and_never_tells_them(tmp_path):

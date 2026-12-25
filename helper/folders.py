@@ -49,7 +49,7 @@ def warnings(folder: Path) -> list[str]:
         found.append(
             f"{name}: runs commands by itself, without asking you (hooks)"
             if hooks
-            else f"{name}: settings that can allow actions without asking you"
+            else f"{name}: settings that can allow actions or run commands without asking you"
         )
     if (folder / ".mcp.json").exists():
         found.append(".mcp.json: can start other programs")

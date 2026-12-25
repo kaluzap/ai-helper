@@ -43,7 +43,8 @@ COMMANDS = [
         _word("git")
         + _REST
         + r"\s(?:reset\b.*--hard|clean|restore|checkout\s+(?:.*\s)?(?:--|\.)(?:\s|$)|stash\s+(?:drop|clear)"
-        + r"|branch\s+(?:.*\s)?-D|filter-branch|filter-repo|rebase)",
+        + r"|branch\s+(?:.*\s)?-D|filter-branch|filter-repo|rebase"
+        + rf"|(?:checkout|switch)\b{_REST}\s(?:-\w*f\w*|--force|--discard-changes)(?![\w-]))",
         "can lose work in git",
     ),
     (
@@ -59,7 +60,7 @@ COMMANDS = [
     (_word("ssh|scp|sftp|rsync|nc|ncat|netcat|telnet"), "connects to another computer"),
     (
         _word("curl|wget") + _REST + r"\s(?:-\w*[dFT]|--data\S*|--form\S*|--json|--upload-file"
-        r"|--post-\w+|(?:-X|--request)[\s=]*(?:POST|PUT|PATCH|DELETE))",
+        r"|--(?:post|body)-\w+|(?:-X|--request|--method)[\s=]*['\"]?(?i:POST|PUT|PATCH|DELETE))",
         "sends data to the internet",
     ),
     (
@@ -71,7 +72,8 @@ COMMANDS = [
     (
         r"(?:~|\$\{?HOME\}?|/home/[^/\s]+|/root)/(?:"
         + "|".join(re.escape(name) for name in SENSITIVE_HOME)
-        + r")(?![\w-])(?!/projects/)",
+        # ~/.claude/projects is only text, but not with a way out: projects/../
+        + rf")(?![\w-])(?!/projects/(?!(?:{_REST}/)?\.\.))",
         "touches secrets or settings in your home folder",
     ),
 ]
@@ -81,11 +83,31 @@ COMMANDS = [
 KNOWN_SITES = ("wikipedia.org", "wikimedia.org")
 NOT_CLEAR = "address not clear"
 _DOWNLOAD = _word("curl|wget")
-# Options that can lead to another address than the one in the command
-_OTHER_ADDRESS = (
-    r"\s(?:-\w*[xK]|--(?:config|proxy|preproxy|socks\w*|resolve|connect-to|input-file|execute)\b"
-    r"|--url-query\b)|" + _word("wget") + _REST + r"\s-\w*[ie]\b"
-)
+# The options that cannot lead to another address than the one in the command:
+# letters without a value, letters with one, and the same for the long names
+_OPTIONS = {
+    "curl": (
+        "sSLfgkvIiOJRNG",
+        "oHAmwCXdFueTbcr",
+        "silent|show-error|get|location|fail|globoff|insecure|verbose|head|include|remote-name"
+        "|remote-header-name|remote-time|compressed|create-dirs|progress-bar|no-progress-meter",
+        r"output|output-dir|header|user-agent|max-time|connect-timeout|retry|retry-delay|write-out"
+        r"|request|data(?:-\w+)?|json|form|user|referer|upload-file|cookie|cookie-jar|range",
+    ),
+    "wget": (
+        "qcSNnvd",
+        "OPTtU",
+        "quiet|verbose|no-verbose|no-clobber|continue|server-response|timestamping"
+        "|show-progress|content-disposition|no-check-certificate",
+        "output-document|directory-prefix|timeout|tries|user-agent|header|referer|method"
+        "|post-data|post-file|body-data|body-file",
+    ),
+}
+# One word for the shell, never more: no $NAME, * or {a,b} outside of quotes
+_ONE_WORD = r"""(?:'[^']*'|"(?:[^"$`\\]|\\.|\$\w|\$\{\w+\})*"|[^\s;&|<>()'"$`\\*{}\[\]])+"""
+_NEXT_WORD = re.compile(r"[ \t]+(" + _ONE_WORD + ")")
+_REDIRECT = re.compile(r"[ \t]*(?:\d?>&\d|(?:&|\d)?>>?[ \t]*" + _ONE_WORD + ")")
+_END = re.compile(r"[ \t]*(?:[;|\n)`]|&(?!>)|\Z)")
 
 
 def rate(tool: str, tool_input: dict, project: Path, notes: Path | None) -> dict:
@@ -106,12 +128,41 @@ def websites(tool: str, tool_input: dict) -> str:
     text = text.replace("\\\n", "")  # as the shell does: the address can go on there
     sites = [_site(address) for address in re.findall(r"(?i)\b(?:https?|ftp)://([^/?#\s]*)", text)]
     if tool == "Bash":
-        for part in re.split(r"[;&|\n]", text):
-            if re.search(_DOWNLOAD, part) and (
-                "://" not in part or re.search(_OTHER_ADDRESS, part)
-            ):
+        end = 0
+        for found in re.finditer(_DOWNLOAD, text):
+            if found.start() < end:  # a part of the command before: ?a=1&curl=2
+                continue
+            end = _end_of_clear(found[0], text, found.end())
+            if not end:
                 sites.append(NOT_CLEAR)
+        if re.search(_DOWNLOAD, text) and re.search(r"(?i)_proxy=", text):
+            sites.append(NOT_CLEAR)
     return ", ".join(dict.fromkeys(sites))
+
+
+def _end_of_clear(program: str, text: str, position: int) -> int:
+    """Where this download command ends. 0 if it is not clear that it uses only
+    the addresses with https:// in it: every part must be known."""
+    flags, letters, long_flags, long_names = _OPTIONS[program]
+    has_address = needs_value = False
+    while not _END.match(text, position):
+        if found := _REDIRECT.match(text, position):
+            position = found.end()
+            continue
+        if not (found := _NEXT_WORD.match(text, position)):
+            return 0
+        word, position = found[1], found.end()
+        if needs_value:
+            needs_value = False
+        elif re.match(r"(?i)['\"]?(?:https?|ftp)://", word):
+            has_address = True
+        elif short := re.fullmatch(rf"(?s)-(?=.)[{flags}]*(?:[{letters}](.*))?", word):
+            needs_value = short[1] == ""  # -o file, but not -ofile
+        elif re.fullmatch(f"--(?:{long_names})", word):
+            needs_value = True
+        elif not re.fullmatch(f"(?s)--(?:{long_flags}|(?:{long_names})=.*)", word):
+            return 0
+    return position if has_address and not needs_value else 0
 
 
 def _site(address: str) -> str:
@@ -140,8 +191,8 @@ def _rate(tool: str, tool_input: dict, project: Path, notes: Path | None) -> tup
 
 
 def _command(tool_input: dict) -> tuple[str, str]:
-    # A line break after a backslash is no end of the command
-    command = tool_input["command"].replace("\\\n", " ")
+    # As the shell does: a word can go on after a backslash and a line break
+    command = tool_input["command"].replace("\\\n", "")
     reasons = [reason for pattern, reason in COMMANDS if re.search(pattern, command)]
     if tool_input.get("dangerouslyDisableSandbox"):
         reasons.append("asks to run outside the sandbox")

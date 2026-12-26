@@ -65,9 +65,14 @@ for line in sys.stdin:
     send(type="assistant", message={"content": [call]})
     result = {"type": "tool_result", "tool_use_id": "1", "content": "no", "is_error": True}
     send(type="user", message={"content": [result]})
+    usage = {"input_tokens": 90}
+    start = {"type": "message_start", "message": {"model": "claude-opus-5-6", "usage": usage}}
+    send(type="stream_event", event=start)
+    start["message"]["usage"] = {"input_tokens": 7}
+    send(type="stream_event", event=start, parent_tool_use_id="9")
     piece("You said ")
     piece(question)
-    send(type="result")
+    send(type="result", modelUsage={"claude-opus-5-6": {"contextWindow": 1000}})
 """
 
 
@@ -99,6 +104,16 @@ def test_question_and_answer(client):
         {"role": "tool", "text": "Read: refused or failed"},
         {"role": "helper", "text": "You said hello"},
     ]
+
+
+def test_the_context_use_belongs_to_the_chat(client):
+    assert finished_chat(client)["context"] is None
+    ask(client, "hello")
+    # The subagent in between has a context of its own
+    context = {"model": "claude-opus-5-6", "name": "Opus 5.6", "used": 90, "size": 1000}
+    assert finished_chat(client)["context"] == context
+    client.post("/new", json={}, headers=GOOD)
+    assert finished_chat(client)["context"] is None
 
 
 def test_one_question_at_a_time_and_new_chat(client):

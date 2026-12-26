@@ -65,6 +65,14 @@ Without a folder it is the current one. Only one helper can run at a time.
 - **Python:** the commands of Claude do not use the `venv` of this program. Write in the
   `CLAUDE.md` of a project which one to use, e.g. `venv/bin/python`.
 
+### Model and context
+
+After each answer, the line under the buttons shows the model and how much of its
+context is used. The context is all that Claude can see at once: the chat, the files it
+has read and its instructions, so it never begins at 0%. From 80% the bar is orange.
+When it is almost full, Claude Code makes a summary of the chat and can lose details; a
+new chat begins with a nearly empty one. Hold the mouse over the line for the exact numbers.
+
 ### Images
 
 Ctrl+V in the question box adds an image from the clipboard: PNG, JPEG, GIF or
@@ -166,6 +174,7 @@ Chrome window  <->  local web server (Flask)  <->  Claude Code
 | `helper/running.py` | Lets a second start open the window of the first |
 | `helper/chat.py` | Talks to the Claude Code process |
 | `helper/normal.py`, `helper/strict.py` | How the normal and the locked Claude Code are started |
+| `helper/context.py` | The model and how full its context is |
 | `helper/risk.py` | The colour of a permission card |
 | `helper/notes.py`, `helper/chats.py` | The files of the notes and the saved chats |
 | `helper/folders.py` | The folders to change to, and trust |

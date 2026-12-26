@@ -44,6 +44,7 @@ from helper.chat import (
     tools_used,
 )
 from helper.chats import SavedChats, one_line, title
+from helper.context import ContextUse
 
 HOST = "127.0.0.1"
 PORT = 8737
@@ -116,6 +117,7 @@ class Conversation:
         # Pasted images that are not saved (yet): the name and the content
         self._images: dict[str, bytes] = {}
         self._turn_start: int | None = None  # the first message of this answer
+        self.context = ContextUse()
 
     def ask(self, question: str, images: Sequence[bytes] = ()) -> None:
         """Sends a question; `busy` is True until the answer is complete. The
@@ -239,6 +241,7 @@ class Conversation:
         # The steps of a subagent, which can go on after the answer
         if event.get("parent_tool_use_id"):
             return
+        self.context.read(event)
         if kind in ("stream_event", "assistant"):
             # Also without a question: another session has written, or a
             # command in the background has ended
@@ -384,6 +387,7 @@ def create_app(
         # `busy` first: if it is False, the messages are complete
         return {
             "busy": conversation.busy,
+            "context": conversation.context.shown,
             "folder": project.folder,
             "folders": open_project is not None,
             "id": conversation.id,

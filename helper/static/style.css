@@ -49,6 +49,14 @@ header h1 span { color: var(--quiet); font-size: 12px; font-weight: normal; }
 #folder { font-weight: normal; }
 #folder:disabled { opacity: 1; }
 
+#context { margin: 4px 0 0; color: var(--quiet); font-size: 12px; text-align: right; }
+#context progress { width: 100px; height: 8px; border-radius: 4px; overflow: hidden;
+  appearance: none; }
+#context ::-webkit-progress-bar { background: var(--button); }
+#context ::-webkit-progress-value { background: var(--quiet); }
+#context .almost-full { color: var(--careful); }
+#context .almost-full ::-webkit-progress-value { background: var(--careful); }
+
 main { flex: 1; overflow-y: auto; padding: 16px; }
 
 .message { margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }

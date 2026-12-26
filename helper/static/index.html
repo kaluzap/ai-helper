@@ -20,13 +20,20 @@
       <span>Project</span>
       <button id="folder" type="button" disabled></button>
     </h1>
-    <nav>
-      <button id="save-note" type="button" hidden>Save as note</button>
-      <button id="open-notes" type="button" hidden>Notes</button>
-      <button id="open-chats" type="button" hidden>Chats</button>
-      <button id="new" type="button">New chat</button>
-      <button id="quit" type="button" title="End the helper. Closing the window does not end it">Quit</button>
-    </nav>
+    <div>
+      <nav>
+        <button id="save-note" type="button" hidden>Save as note</button>
+        <button id="open-notes" type="button" hidden>Notes</button>
+        <button id="open-chats" type="button" hidden>Chats</button>
+        <button id="new" type="button">New chat</button>
+        <button id="quit" type="button" title="End the helper. Closing the window does not end it">Quit</button>
+      </nav>
+      <p id="context" hidden>
+        <span id="model"></span> ·
+        <span id="context-use">Context use: <progress max="100" aria-label="Context use"></progress>
+        <span id="percent"></span></span>
+      </p>
+    </div>
   </header>
   <main id="messages" aria-live="polite"></main>
   <p id="status" role="status"></p>

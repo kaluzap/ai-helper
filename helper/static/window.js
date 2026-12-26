@@ -19,12 +19,14 @@ const openNotes = document.getElementById("open-notes");
 const openChats = document.getElementById("open-chats");
 const quit = document.getElementById("quit");
 const viewer = document.getElementById("viewer");
+const contextLine = document.getElementById("context");
 
 // The same limits as in helper/window.py
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const MAX_IMAGES = 5;
 const MAX_IMAGE = 3_750_000;
 const MAX_ALL_IMAGES = 7_000_000; // about 9.4 MB as base64
+const ALMOST_FULL = 80; // percent of the context
 const WINDOW_SIZE = [947, 587]; // of a new window: width and height in pixels
 
 let pasted = []; // the images for the next question: the file and its preview
@@ -187,6 +189,22 @@ function setBusy(value) {
   stop.hidden = !busy;
 }
 
+// The model and how full its context is; null before the first answer
+function showContext(context) {
+  contextLine.hidden = !context;
+  if (!context) return;
+  const percent = Math.min(100, Math.round((100 * context.used) / context.size));
+  const model = document.getElementById("model");
+  model.textContent = context.name;
+  model.title = context.model;
+  const use = document.getElementById("context-use");
+  const [used, size] = [context.used, context.size].map((n) => n.toLocaleString("en"));
+  use.title = `${used} of ${size} tokens`;
+  use.classList.toggle("almost-full", percent >= ALMOST_FULL);
+  use.querySelector("progress").value = percent;
+  document.getElementById("percent").textContent = `${percent}%`;
+}
+
 function show(chat) {
   const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
   if (chat.id !== shownId) {
@@ -220,6 +238,7 @@ function show(chat) {
     }
   });
   setBusy(chat.busy);
+  showContext(chat.context);
   chatName.textContent = chat.title;
   chatName.title = `${chat.title}\nClick to change the name`;
   document.title = `${chat.title} – AI helper`;
